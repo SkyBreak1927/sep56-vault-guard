@@ -104,7 +104,8 @@ terbaca, `contract info hash`). Saldo token Blind tidak dibaca ulang;
    `--depositor` / `--holder`.
 4. **"Sama dengan v0.5.0".** SEP-41 Names Vault sengaja berbeda (v0.5.0:
    INCONCLUSIVE, sekarang PASS).
-5. **"6 reference vaults" tidak didefinisikan** di repo (bagian 9).
+5. **"6 reference vaults"** tidak disebut namanya di `commitments.md`; daftarnya
+   diputuskan di bagian 9.
 6. **Tenggat 30 hari.** Tanggal mulai tidak tercatat di repo. Pekerjaan SOW 2
    pertama bertanggal 16 November 2026, 34 hari sebelum handoff ini.
 
@@ -112,7 +113,7 @@ terbaca, `contract info hash`). Saldo token Blind tidak dibaca ulang;
 
 | Item | Keadaan |
 |---|---|
-| Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Desain 7.3 hanya menyebut perbandingan pada 9 fixture; belum ada PR, format hasil, atau daftar enam vault. |
+| Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Desain 7.3 hanya menyebut perbandingan pada 9 fixture; belum ada PR atau format hasil. Daftar enam vault ada di bagian 9. |
 | Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Belum ada desain. Kode sekarang punya timeout job dan rate limit per IP; perilaku terhadap error RPC belum diuji (BELUM). |
 | Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
 | Web UI: opsi Mainnet, pemberitahuan baca-saja, ringkasan vault | Ditunda setelah CLI (D11); belum ada desain. |
@@ -122,23 +123,32 @@ terbaca, `contract info hash`). Saldo token Blind tidak dibaca ulang;
 
 ## 9. "6 reference vaults"
 
-Frasa itu hanya ada di `commitments.md`. Daftar keenamnya **BELUM** ditetapkan.
-Kandidat terdekat: `web/src/docs/pages/conformance.ts` menyebut "six project
-test vaults that predate the Positive Control Vault", yaitu:
+**TERBUKTI.** Keputusan Pandebu (20 Des 2026): enam vault untuk perbandingan
+simulasi vs transaksi Testnet nyata adalah:
 
-1. Reference Vault
-2. Demo Vault
-3. Vault A
-4. Vault B
-5. Hardened Vault
-6. Blind Vault
+| # | Vault | Alamat (Testnet) |
+|---|---|---|
+| 1 | Reference Vault | `CAMDXP2QABDOUMU6F6WPQ5HVKVXCD4MOWPLBZF4KHIBXAD7NT3AGYTNF` |
+| 2 | Demo Vault | `CAPH3KBZTQQCCP6QD5DRXFFFRAMTQVAGBTW5TLHEHLNJMXY7GKGIJBNQ` |
+| 3 | Vault A | `CAWUBSRHD4DUDWAJENO7XHI3QVEXKIU3ZZ4HRM3RFZ4PNBSCCYXH4VTA` |
+| 4 | Vault B | `CAZBXMYP5TQWEHCFMUD6ZEON7DUWAC2BCKNCKKVBIRX7GZN7M6I2P6HV` |
+| 5 | Hardened Vault | `CCVC5VLAH2RNCPWLR76P3IP6PCLOGG4AIOXXIQ5RNNG3DCKJ3ULBJUVG` |
+| 6 | Blind Vault | `CCW5GTIFMGRPURESMVVFDFRQHX5ZBW3BTDKVPFNV2KFWY6Q7MVZLHGV7` |
 
-Kalimat itu tidak menyebut namanya satu per satu; daftar di atas disimpulkan
-dengan menyisihkan Positive Control dan dua fixture yang dibuat sesudahnya
-(Reverting Max, SEP-41 Names). Fixture regresi ada 9: enam itu ditambah tiga
-tersebut. Daftar vault contoh
-di web juga berjumlah enam, tetapi isinya lain (Positive Control masuk,
-Reference tidak). Perlu keputusan Pandebu.
+Sumber (TERBUKTI, dibaca 20 Des 2026):
+
+- **Traction Report** (dokumen di Google Drive, di luar repo; versi 20 Nov 2026)
+  menulis "6 reference vaults deployed on Testnet with recorded expected
+  results" dan menautkan `VAULT_CHECKS.md`. Keenam namanya tidak disebut di
+  sana.
+- **`VAULT_CHECKS.md`** memuat alamat dan hasil yang diharapkan untuk vault 2–6.
+  Alamat Reference Vault ada di `cli/src/main.rs` (vault default).
+
+Daftar ini juga cocok dengan "six project test vaults that predate the Positive
+Control Vault" di `web/src/docs/pages/conformance.ts`. Fixture regresi tetap 9
+(enam itu ditambah Positive Control, Reverting Max, SEP-41 Names). Daftar vault
+contoh di web juga berjumlah enam tetapi isinya lain (Positive Control masuk,
+Reference tidak).
 
 ## 10. Catatan lain
 

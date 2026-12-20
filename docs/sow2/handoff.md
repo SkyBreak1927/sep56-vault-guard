@@ -1,18 +1,18 @@
-# Handoff SOW 2: keadaan per 20 Desember 2026
+# Handoff SOW 2: keadaan per 21 Desember 2026
 
 Ringkasan untuk melanjutkan pekerjaan. Acuan janji: `docs/sow2/commitments.md`.
 Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 **BELUM**. Rincian ada di `changelog.md` dan `design-*.md` di folder ini.
 
-## 1. Keadaan git (TERBUKTI, dibaca 20 Des 2026 setelah `git fetch --all --prune`)
+## 1. Keadaan git (TERBUKTI, dibaca 21 Des 2026 setelah `git fetch --prune`)
 
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `60d924f` | Sebelum PR kickoff ini. Berisi PR #56–#67. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `2848af0` | Sebelum PR dokumen ini. Berisi PR #56–#71. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Tidak ada branch `sow2/*` lain (lokal atau remote), stash, atau PR terbuka
-sebelum kickoff. Branch lokal lama yang punya commit di luar remote:
+Tidak ada branch `sow2/*` lain di remote dan tidak ada PR terbuka sebelum PR
+dokumen ini. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -32,30 +32,47 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #65 | `9a10671` | Wording pass teks laporan web. |
 | #66 | `7de0ecb` | Desain mode baca-saja Mainnet (`design-mainnet-readonly.md`). |
 | #67 | `60d924f` | D1 PR 1 dari 8: gerbang baca-saja di `run_stellar` dan tesnya. Belum ada flag Mainnet. |
+| #68 | `5b8747e` | Komitmen SOW 2 (`commitments.md`) dan handoff ditulis ulang. |
+| #70 | `1a98758` | Enam vault referensi dan sumbernya (bagian 9). |
+| #71 | `2848af0` | D1 PR 2 dari 8: `--network mainnet` dengan preflight baca-saja, `--command-log`, dan perbaikan celah pembelokan Testnet (bagian 6 butir 4). |
 
-## 3. Tes (TERBUKTI, dijalankan 20 Des 2026 pada `60d924f`)
+## 3. Tes (TERBUKTI)
 
-| Perintah | Hasil |
-|---|---|
-| `cargo test -p sep56-vault-guard` | 149 lulus, 0 gagal |
-| `npm test` (web) | 103 lulus, 7 file |
-| `npm run lint` (web) | 0 error, 3 warning (`Integrate.tsx`, `vaultSphere.ts`, `AuthPage.tsx`) |
+| Perintah | Hasil | Kapan |
+|---|---|---|
+| `cargo test -p sep56-vault-guard` | 170 lulus, 0 gagal (163 unit, 7 tes proses di `cli/tests/mainnet_cli.rs`) | 21 Des 2026, pada `2848af0` |
+| `cargo clippy` | 1 warning, di kode tes lama (`markdown.rs`) | 20 Des 2026, branch PR #71 |
+| `npm test` (web) | 103 lulus, 7 file | 20 Des 2026, branch PR #71 |
+| `npm run lint` (web) | 0 error, 3 warning (`Integrate.tsx`, `vaultSphere.ts`, `AuthPage.tsx`) | 20 Des 2026, branch PR #71 |
+| Regresi 9 fixture | Kesembilannya identik dengan build `1a98758`; jumlah dan exit code sesuai `CLAUDE.md` | 20 Des 2026, branch PR #71 |
 
-Tidak dijalankan untuk handoff ini: `npm run build`, `cargo clippy`, regresi 9
-fixture. Regresi terakhir tercatat pada #67: 9 fixture identik dengan build
-`7de0ecb` (`changelog.md`).
+Tes proses butuh Stellar CLI di PATH. Tes itu memakai RPC palsu di localhost
+dan config sementara, tetapi tidak dijalankan di CI: `release.yml` hanya
+membangun binary.
 
-Kesembilan fixture regresi masih ada di Testnet pada 20 Des 2026 (hash WASM
-terbaca, `contract info hash`). Saldo token Blind tidak dibaca ulang;
-`scripts/regress-testnet.sh` mengisinya sendiri dari `alice`.
+Tidak dijalankan: `npm run build`.
+
+Run Mainnet baca-saja untuk PR #71 (TERBUKTI, 20 Des 2026) memakai RPC publik
+dan alamat publik acak yang bukan identitas lokal. Aset native memberi
+`vault_not_a_contract` dan satu kontrak non-SEP-56 memberi
+`unsupported_interface`, keduanya exit 2. Setiap run mengirim 15 perintah dan
+semuanya lolos gerbang. Satu-satunya `invoke` memakai `--send=no`. Horizon
+memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 4. Yang BELUM terbukti
 
-- Belum ada satu pun run dengan mode Mainnet. Gerbang #67 hanya dibuktikan
-  lewat unit test.
+- Run Mainnet yang lolos seluruh preflight (`mainnet_checks_not_available`)
+  hanya terbukti lewat unit test. Run nyata (bagian 3) berhenti lebih awal
+  karena targetnya bukan vault SEP-56.
 - Simulasi fungsi vault SEP-56 di Mainnet, dan salinan Testnet dari WASM vault
   Mainnet yang punya argumen constructor.
 - Vault SEP-56 di Mainnet belum ditemukan (keputusan D10 masih terbuka).
+- 404 dari Horizon untuk akun acak adalah bukti lemah bahwa tidak ada
+  transaksi. Akun yang ada di ledger akan menjadi bukti yang lebih kuat.
+- Apakah dashboard Render memakai `STELLAR_RPC_URL` atau variabel `STELLAR_*`
+  lain. Sejak PR #71 CLI membuangnya, sehingga RPC Testnet pribadi tidak bisa
+  dipilih lewat env lagi.
+- Celah pembelokan Testnet masih ada di `main` dan v0.5.0 (bagian 6 butir 4).
 - `behavior_mismatch` dan `interface_missing` hanya lewat unit test.
 - Uji end-to-end server lokal (POST `/api/check`, polling, antrean, `/health`).
 - Web live di `main` dengan keluaran CLI baru.
@@ -67,9 +84,12 @@ terbaca, `contract info hash`). Saldo token Blind tidak dibaca ulang;
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
+PR 1 (#67) dan PR 2 (#71) sudah masuk `dev-sow2`. Sejak PR 2, run Mainnet
+selalu berhenti di preflight dengan exit 2, karena belum ada pemeriksaan yang
+berjalan di Mainnet.
+
 | PR | Isi |
 |---|---|
-| 2 | `--network mainnet`, `--rpc-url` / `AEGIS_MAINNET_RPC_URL`, preflight Mainnet, `--command-log`. Kode pertama yang bisa memanggil Mainnet. |
 | 3 | Ringkasan vault: `## Vault summary` dan `--summary-file`. |
 | 4 | `--read-only` (juga di Testnet), simulasi pemeriksaan 2–5, `missing_input`, `insufficient_shares`, teks `Mode:` / `Scope:` Mainnet. |
 | 5 | F1 + F2: argumen constructor yang hilang atau salah tipe dilaporkan dengan teks CLI. |

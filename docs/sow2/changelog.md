@@ -38,6 +38,8 @@ passphrase still does. Each Testnet run makes one more read (`network info`).
 | Command log | One JSON line per `stellar` command: arguments, gate verdict, names of removed variables. RPC URLs are cut to scheme and host | TERBUKTI |
 | Gate | `keys ls` without options added to the allow-list | TERBUKTI |
 | Real Mainnet run | Native asset contract: `vault_not_a_contract` (Stellar Asset Contract). `CDXELK3C…O4IF`: `unsupported_interface`. Each log has one `invoke`, with `--send=no`, from a random public key; Horizon answered 404 for that account and its transactions before and after | TERBUKTI |
+| Testnet regression | 9 fixtures, build of `1a98758` against this change: identical, expected counts and exit codes | TERBUKTI |
+| Tests | `cargo test`: 170 (163 unit, 7 process; the process tests need Stellar CLI on PATH). Web: 103, unchanged | TERBUKTI |
 | Deviations from the design | Section 10 of `design-mainnet-readonly.md` | |
 | Mainnet run that reaches `mainnet_checks_not_available` | No SEP-56 vault on Mainnet is known | BELUM (unit test only) |
 

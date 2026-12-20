@@ -190,9 +190,53 @@ pub fn run_report(info: &RunInfo<'_>, results: &[CheckResult]) -> String {
         }
         lines.push(String::new());
     }
+    lines.extend(reason_lines(results));
     lines.push("_Timestamps are recorded by the CLI when the run starts and when it finishes._".to_string());
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// The `## Reasons` section: one item for every row that is not a PASS, with
+/// the same `reason {code, message}` the JSON row carries (`labels::reason_for`),
+/// and the row's `raw_error`, when there is one, in a code block of its own
+/// under that item. Empty when every row passed, so such a report is
+/// unchanged. Only added after the tables; no table row changes.
+fn reason_lines(results: &[CheckResult]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (index, result) in results.iter().enumerate() {
+        let Some(reason) = labels::reason_for(result) else { continue };
+        if lines.is_empty() {
+            lines.push("## Reasons".to_string());
+            lines.push(String::new());
+        }
+        lines.push(format!(
+            "- {:02} {} {}: {} {}",
+            index + 1,
+            code_span(&result.name),
+            result.status.as_report_str(),
+            code_span(reason.code),
+            escape(reason.message)
+        ));
+        if let Some(raw) = result.raw_error.as_deref() {
+            lines.push(String::new());
+            lines.push("  Raw error:".to_string());
+            lines.push(String::new());
+            // A fence longer than any run of backticks in the text, so the
+            // text cannot close the block.
+            let longest = raw.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+            let fence = "`".repeat(longest.max(2) + 1);
+            lines.push(format!("  {fence}text"));
+            for raw_line in raw.lines() {
+                lines.push(format!("  {raw_line}"));
+            }
+            lines.push(format!("  {fence}"));
+            lines.push(String::new());
+        }
+    }
+    if !lines.is_empty() && lines.last().is_some_and(|l| !l.is_empty()) {
+        lines.push(String::new());
+    }
+    lines
 }
 
 /// The report when a prerequisite is missing and no check ran: the same
@@ -485,6 +529,95 @@ mod tests {
         }
         assert!(!report.contains("Review required"));
         assert!(!report.contains("- Scope:"), "a preflight report has no results to scope");
+    }
+
+    #[test]
+    fn a_run_where_every_check_passed_has_no_reasons_section() {
+        let report = run_report(&info(), &all_with(CheckStatus::Pass));
+        assert!(!report.contains("## Reasons"));
+        assert!(!report.contains("Raw error"));
+    }
+
+    #[test]
+    fn an_inconclusive_row_lists_its_reason_and_keeps_raw_error_apart() {
+        let mut results = all_with(CheckStatus::Pass);
+        results[1] = CheckResult {
+            name: "deposit".to_string(),
+            status: CheckStatus::Inconclusive,
+            reason_code: Some("insufficient_token_balance"),
+            detail: "alice holds too little".to_string(),
+            raw_error: Some("error: balance is not sufficient\nsecond line".to_string()),
+            fail_reason: None,
+        };
+        let report = run_report(&info(), &results);
+        let expected = "## Reasons\n\n\
+            - 02 `deposit` INCONCLUSIVE: `insufficient_token_balance` A test account holds too little \
+            of the vault's underlying asset. Fund it and run again. Not a finding about the vault.\n\n  \
+            Raw error:\n\n  ```text\n  error: balance is not sufficient\n  second line\n  ```\n\n\
+            _Timestamps";
+        assert!(report.contains(expected), "{report}");
+        // The table row is what it was before the section existed.
+        assert!(report.contains("| 02 | `deposit` | INCONCLUSIVE | testnet | SEP-0056 v0.1.2 (Draft) | target vault | alice holds too little |"));
+        // The raw text appears only inside its block, not in the reason line.
+        assert_eq!(report.matches("balance is not sufficient").count(), 1);
+    }
+
+    #[test]
+    fn reasons_follow_the_json_reason_for_fail_and_not_applicable_rows() {
+        let mut results = all_with(CheckStatus::Pass);
+        results[2] = result("mint", CheckStatus::Fail, "missing");
+        results[2].fail_reason = Some(labels::INTERFACE_MISSING);
+        results[7] = result("donation_attack", CheckStatus::Fail, "VULNERABLE");
+        results[10] = result("access_control_probing", CheckStatus::NotApplicable, "d");
+        results[10].reason_code = Some("token_interface_mismatch");
+        let report = run_report(&info(), &results);
+        let section = &report[report.find("## Reasons").unwrap()..];
+        let items: Vec<&str> = section.lines().filter(|l| l.starts_with("- ")).collect();
+        assert_eq!(items.len(), 3);
+        for (item, result) in items.iter().zip([&results[2], &results[7], &results[10]]) {
+            let reason = labels::reason_for(result).unwrap();
+            assert!(item.contains(&format!("`{}` {}: `{}` ", result.name, result.status.as_report_str(), reason.code)), "{item}");
+            assert!(item.ends_with(&escape(reason.message)), "{item}");
+        }
+        assert!(items[0].starts_with("- 03 `mint` FAIL: `interface_missing`"));
+        assert!(items[1].starts_with("- 08 `donation_attack` FAIL: `security_finding`"));
+        assert!(!section.contains("Raw error"), "no raw_error, no block");
+    }
+
+    #[test]
+    fn a_raw_error_with_backticks_cannot_close_its_block() {
+        let mut results = all_with(CheckStatus::Pass);
+        results[0] = CheckResult {
+            name: "total_assets".to_string(),
+            status: CheckStatus::Inconclusive,
+            reason_code: Some("unclassified_error"),
+            detail: "d".to_string(),
+            raw_error: Some("x ```` y".to_string()),
+            fail_reason: None,
+        };
+        let report = run_report(&info(), &results);
+        assert!(report.contains("  `````text\n  x ```` y\n  `````\n"), "{report}");
+    }
+
+    #[test]
+    fn an_unsupported_interface_report_has_no_reasons_section() {
+        // A failed preflight has no rows. Its JSON object carries `code` and
+        // `problem`, not `reason`, and the Markdown shows those two.
+        let failure = PreflightError {
+            error: "preflight_failed",
+            code: UNSUPPORTED_INTERFACE,
+            problem: "CABC does not have the SEP-56 vault interface this tool checks.".to_string(),
+            fix: "Declare the functions.".to_string(),
+            missing_functions: vec!["deposit".to_string()],
+            mismatched_functions: Vec::new(),
+            mode: "testnet",
+            spec: "SEP-0056 v0.1.2 (Draft)",
+        };
+        let report = preflight_report(VAULT, "0.5.0", &failure);
+        assert!(report.contains("- Code: `unsupported_interface`"));
+        assert!(report.contains("CABC does not have the SEP-56 vault interface this tool checks."));
+        assert!(!report.contains("## Reasons"));
+        assert!(!report.contains("Raw error"));
     }
 
     #[test]

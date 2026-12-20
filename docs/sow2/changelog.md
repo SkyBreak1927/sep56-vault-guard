@@ -4,6 +4,35 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-21 — `reason` in the Markdown report (Deliverable 2)
+
+Branch `sow2/md-reason`. `--output markdown` gains a `## Reasons` section after
+the two tables. It has one item for every row that is not a PASS, with the
+same `reason {code, message}` as the JSON row. The row's `raw_error`, when
+there is one, goes in a code block of its own under that item. Table rows,
+JSON, exit codes and statuses are unchanged; a run where every check passed
+has no such section (TERBUKTI, unit tests).
+
+For a result row the structured reason is the `reason` field; for a failed
+preflight (for example `unsupported_interface`) it is `code` plus `problem`,
+the same in JSON and Markdown, so the preflight report is unchanged (decision
+Pandebu, 21 Dec 2026).
+
+The Markdown export of the web checker (`web/src/lib/report.ts`) has its own
+renderer and shows no `reason`; it is not changed here (BELUM).
+
+Verification (TERBUKTI, 21 Dec 2026, before = `1e93266`):
+
+- `cargo test`: 175 passed. `clippy`: no new warning. Web: 103 tests passed;
+  lint 0 errors.
+- JSON regression, 9 fixtures: all identical, expected counts and exit codes.
+- Markdown, 9 fixture pairs (timestamps, numbers and addresses normalised):
+  the only difference is the added `## Reasons` section, and Positive Control
+  has none. SEP-41 Names differed once because one `total_supply()` call failed
+  in the "after" run and could not be reproduced (INCONCLUSIVE); a fresh pair
+  was identical.
+- Celengan (`unsupported_interface`): Markdown identical before and after.
+
 ## 2026-12-20 — Mainnet network and preflight, PR 2 of 8 (Deliverable 1)
 
 Branch `sow2/mainnet-network`. **No check runs on Mainnet yet:** a Mainnet run

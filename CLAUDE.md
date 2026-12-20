@@ -61,7 +61,7 @@ Server (`cd server`): `npm start`. For local dev with the web UI: `PORT=4000 ALL
     - FAIL rows get `behavior_mismatch` (conformance), `security_finding` (security) or `interface_missing` (from `Stop::CommandFail`), with no `reason_code`.
     - INCONCLUSIVE and NOT_APPLICABLE rows get `reason.code` = `reason_code`.
   - `message` is one fixed sentence per code.
-  - The Markdown tables carry `Mode`, `Spec` and `Runs on` columns, and the status file carries `reason`.
+  - The Markdown tables carry `Mode`, `Spec` and `Runs on` columns; a `## Reasons` section after the tables lists each non-PASS row's `reason` and, in its own code block, its `raw_error`. A preflight report's reason is its `code` + `problem`. The status file carries `reason`.
   - Additive only: statuses, `reason_code`, `detail` and exit codes are unchanged, and there is no schema version.
 - `status.rs` — optional `--status-file` JSON snapshot rewritten as each check starts/finishes (`run_tracked`); purely reporting, never affects results.
 - `[profile.release] overflow-checks = true` is set at workspace level deliberately.

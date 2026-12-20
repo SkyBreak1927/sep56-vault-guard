@@ -9,10 +9,10 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `2848af0` | Sebelum PR dokumen ini. Berisi PR #56–#71. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `1e93266` | Sebelum PR `sow2/md-reason`. Berisi PR #56–#73. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Tidak ada branch `sow2/*` lain di remote dan tidak ada PR terbuka sebelum PR
-dokumen ini. Branch lokal lama yang punya commit di luar remote:
+`sow2/md-reason`. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -35,16 +35,20 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #68 | `5b8747e` | Komitmen SOW 2 (`commitments.md`) dan handoff ditulis ulang. |
 | #70 | `1a98758` | Enam vault referensi dan sumbernya (bagian 9). |
 | #71 | `2848af0` | D1 PR 2 dari 8: `--network mainnet` dengan preflight baca-saja, `--command-log`, dan perbaikan celah pembelokan Testnet (bagian 6 butir 4). |
+| #72 | `15b8ffd` | Handoff dan `CLAUDE.md` setelah #71. |
+| #73 | `1e93266` | Perbaikan handoff dan jadwal SOW 2 (bagian 11). |
+| `sow2/md-reason` | — | D2: bagian `## Reasons` di laporan Markdown CLI (kode, pesan, `raw_error` di blok terpisah). |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
-| `cargo test -p sep56-vault-guard` | 170 lulus, 0 gagal (163 unit, 7 tes proses di `cli/tests/mainnet_cli.rs`) | 21 Des 2026, pada `2848af0` |
-| `cargo clippy` | 1 warning, di kode tes lama (`markdown.rs`) | 20 Des 2026, branch PR #71 |
-| `npm test` (web) | 103 lulus, 7 file | 20 Des 2026, branch PR #71 |
-| `npm run lint` (web) | 0 error, 3 warning (`Integrate.tsx`, `vaultSphere.ts`, `AuthPage.tsx`) | 20 Des 2026, branch PR #71 |
-| Regresi 9 fixture | Kesembilannya identik dengan build `1a98758`; jumlah dan exit code sesuai `CLAUDE.md` | 20 Des 2026, branch PR #71 |
+| `cargo test -p sep56-vault-guard` | 175 lulus, 0 gagal (168 unit, 7 tes proses di `cli/tests/mainnet_cli.rs`) | 21 Des 2026, branch `sow2/md-reason` |
+| `cargo clippy` | 1 warning, di kode tes lama (`markdown.rs`) | 21 Des 2026, branch `sow2/md-reason` |
+| `npm test` (web) | 103 lulus, 7 file | 21 Des 2026, branch `sow2/md-reason` |
+| `npm run lint` (web) | 0 error, 3 warning (`Integrate.tsx`, `vaultSphere.ts`, `AuthPage.tsx`) | 21 Des 2026, branch `sow2/md-reason` |
+| Regresi 9 fixture (JSON) | Kesembilannya identik dengan build `1e93266`; jumlah dan exit code sesuai `CLAUDE.md` | 21 Des 2026, branch `sow2/md-reason` |
+| Pasangan Markdown 9 fixture | Hanya bertambah bagian `## Reasons` (lihat `changelog.md` 21 Des) | 21 Des 2026, branch `sow2/md-reason` |
 
 Tes proses butuh Stellar CLI di PATH. Tes itu memakai RPC palsu di localhost
 dan config sementara, tetapi tidak dijalankan di CI: `release.yml` hanya
@@ -121,10 +125,10 @@ berjalan di Mainnet.
 
 ## 7. Selisih antara `commitments.md` dan repo
 
-1. **`reason` tidak ada di Markdown.** D2 menulis "JSON and Markdown" dan
-   berstatus selesai. Tabel Markdown CLI punya `Mode`, `Spec`, `Runs on`, tanpa
-   `reason`; ekspor Markdown web juga tidak (TERBUKTI, dibaca di `markdown.rs`,
-   `report.ts`, dan contoh laporan).
+1. **`reason` di Markdown (CLI selesai, web belum).** Sejak `sow2/md-reason`,
+   laporan Markdown CLI punya bagian `## Reasons`. Untuk preflight, reason-nya
+   adalah `code` + `problem`, sama di JSON dan Markdown (keputusan Pandebu, 21
+   Des 2026). Ekspor Markdown web (`report.ts`) masih tanpa `reason` (BELUM).
 2. **Passphrase Mainnet (selesai).** Komitmen: RPC URL dan passphrase adalah
    setelan. Sejak PR #71 ada `--network-passphrase`, yang hanya menerima
    passphrase Mainnet (TERBUKTI, dibaca di `preflight.rs`). Selisih dengan

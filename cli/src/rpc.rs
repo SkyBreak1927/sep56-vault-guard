@@ -78,7 +78,9 @@ pub(crate) async fn run_stellar(args: &[String]) -> Result<String, RpcError> {
     // The one gate every `stellar` process passes (see `net.rs`). A list for
     // Testnet goes straight through; anything else must be on the read-only
     // allow-list, or no process is started.
-    crate::net::mainnet_policy(args).map_err(|refusal| RpcError::Refused(refusal.to_string()))?;
+    let verdict = crate::net::mainnet_policy(args);
+    crate::command_log::record(args, verdict.as_ref().err());
+    verdict.map_err(|refusal| RpcError::Refused(refusal.to_string()))?;
 
     #[cfg(test)]
     if let Some(reply) = testing::replay(args) {
@@ -87,12 +89,16 @@ pub(crate) async fn run_stellar(args: &[String]) -> Result<String, RpcError> {
 
     let mut command = Command::new("stellar");
     command.args(args).stdin(Stdio::null());
-    for variable in crate::net::env_to_scrub(args) {
+    for variable in crate::net::env_to_scrub() {
         command.env_remove(variable);
     }
     let output = command.output().await.map_err(RpcError::Spawn)?;
 
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let mut stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    // An RPC URL can carry a key, and the CLI may quote it in an error.
+    if !crate::net::is_testnet_class(args) {
+        stderr = crate::net::redact_output(args, &stderr);
+    }
 
     if !output.status.success() {
         return Err(RpcError::CommandFailed {
@@ -583,6 +589,12 @@ pub async fn diagnose_deploy(err: &RpcError) -> Diagnosis {
     // The closure is never called for a deploy; it only has to type-check.
     diagnose_with(CommandKind::Deploy, err, || async { Err(RpcError::UnexpectedStderr(String::new())) })
         .await
+}
+
+/// Like [`diagnose_info_hash`], for a read whose network is not Testnet: `args`
+/// is the failed `contract info` command without `--quiet`, run once more.
+pub async fn diagnose_info(err: &RpcError, args: Vec<String>) -> Diagnosis {
+    diagnose_with(CommandKind::Info, err, || run_stellar_owned(args)).await
 }
 
 async fn run_stellar_owned(args: Vec<String>) -> Result<String, RpcError> {

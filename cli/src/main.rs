@@ -1,5 +1,6 @@
 mod rpc;
 mod checks;
+mod command_log;
 mod interface;
 mod labels;
 mod markdown;
@@ -61,6 +62,35 @@ struct Cli {
     /// status file is written and behavior is otherwise unchanged.
     #[arg(long)]
     status_file: Option<std::path::PathBuf>,
+
+    /// Network of the vault. `mainnet` is read-only: nothing is signed or
+    /// sent, and this version stops after preflight.
+    #[arg(long, value_enum, default_value = "testnet")]
+    network: NetworkChoice,
+
+    /// Mainnet only: the RPC endpoint. Falls back to AEGIS_MAINNET_RPC_URL.
+    #[arg(long)]
+    rpc_url: Option<String>,
+
+    /// Mainnet only: accepted only if it is the Mainnet passphrase.
+    #[arg(long)]
+    network_passphrase: Option<String>,
+
+    /// Mainnet only: the public key (G…) simulations are made from. It must
+    /// not belong to a local identity.
+    #[arg(long)]
+    source_address: Option<String>,
+
+    /// Optional file to append every `stellar` command of the run to, one JSON
+    /// line each.
+    #[arg(long)]
+    command_log: Option<std::path::PathBuf>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum NetworkChoice {
+    Testnet,
+    Mainnet,
 }
 
 #[derive(Clone, clap::ValueEnum)]
@@ -191,10 +221,76 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Prints a preflight error in the chosen format and ends with exit code 2.
+fn stop_at_preflight(failure: &preflight::PreflightError, output: &OutputFormat, vault: &str) -> ! {
+    match output {
+        OutputFormat::Text => {
+            eprintln!("{}: {}", failure.headline(), failure.problem);
+            eprintln!();
+            eprintln!("{}", failure.fix);
+            eprintln!();
+            eprintln!("No checks were run.");
+        }
+        OutputFormat::Json => {
+            let output = serde_json::to_string_pretty(failure)
+                .expect("the preflight error is serializable");
+            println!("{output}");
+        }
+        OutputFormat::Markdown => {
+            // On stdout, like the JSON payload, so a redirect keeps the report.
+            print!("{}", markdown::preflight_report(vault, env!("CARGO_PKG_VERSION"), failure));
+        }
+    }
+    std::process::exit(EXIT_PREFLIGHT_FAILED);
+}
+
+/// A flag combination clap cannot express; ends like any other usage error.
+fn usage_error(message: &str) -> ! {
+    use clap::CommandFactory;
+    Cli::command().error(clap::error::ErrorKind::ArgumentConflict, message).exit()
+}
+
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
     let vault = cli.vault.as_str();
+    let mainnet = cli.network == NetworkChoice::Mainnet;
+
+    if !mainnet && (cli.rpc_url.is_some() || cli.network_passphrase.is_some() || cli.source_address.is_some()) {
+        usage_error("--rpc-url, --network-passphrase and --source-address are for --network mainnet only");
+    }
+    // The default vault is a Testnet deployment.
+    if mainnet && vault == REFERENCE_VAULT_CONTRACT_ID {
+        usage_error("--network mainnet needs --vault with a Mainnet contract address");
+    }
+
+    if let Some(path) = &cli.command_log
+        && let Err(e) = command_log::open(path)
+    {
+        let mode = if mainnet { labels::MODE_MAINNET_READ_ONLY } else { labels::MODE };
+        let failure = preflight::PreflightError::command_log_unwritable(
+            &path.display().to_string(),
+            &e.to_string(),
+            mode,
+        );
+        stop_at_preflight(&failure, &cli.output, vault);
+    }
+
+    if mainnet {
+        let settings = preflight::MainnetSettings {
+            rpc_url: preflight::resolve_rpc_url(
+                cli.rpc_url.clone(),
+                std::env::var("AEGIS_MAINNET_RPC_URL").ok(),
+            ),
+            passphrase: cli.network_passphrase.clone(),
+            source_address: cli.source_address.clone(),
+        };
+        let outcome = preflight::run_mainnet(vault, &settings).await;
+        for warning in &outcome.warnings {
+            eprintln!("[WARN] {warning}");
+        }
+        stop_at_preflight(&outcome.error, &cli.output, vault);
+    }
 
     // Prerequisites first. A missing `stellar`, a missing identity or an
     // address that is not a contract is a problem with the environment, not a
@@ -218,27 +314,7 @@ async fn main() {
             }
             preflight.token_args
         }
-        Err(failure) => {
-            match cli.output {
-                OutputFormat::Text => {
-                    eprintln!("{}: {}", failure.headline(), failure.problem);
-                    eprintln!();
-                    eprintln!("{}", failure.fix);
-                    eprintln!();
-                    eprintln!("No checks were run.");
-                }
-                OutputFormat::Json => {
-                    let output = serde_json::to_string_pretty(&failure)
-                        .expect("the preflight error is serializable");
-                    println!("{output}");
-                }
-                OutputFormat::Markdown => {
-                    // On stdout, like the JSON payload, so a redirect keeps the report.
-                    print!("{}", markdown::preflight_report(vault, env!("CARGO_PKG_VERSION"), &failure));
-                }
-            }
-            std::process::exit(EXIT_PREFLIGHT_FAILED);
-        }
+        Err(failure) => stop_at_preflight(&failure, &cli.output, vault),
     };
 
     let started_ms = now_ms();

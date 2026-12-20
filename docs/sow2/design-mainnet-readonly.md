@@ -474,3 +474,20 @@ fields yet).
 Rule for all runs from now on: **no Mainnet experiment that can enter the send
 path.** Mainnet reads (`info`, `fetch`, `--send=no` simulations from an address
 that is not a local identity) need an explicit go-ahead for each task.
+
+## 10. Deviations recorded while building PR 2 (20 Dec 2026)
+
+Approved by Pandebu on 20 Dec 2026, except where the text says a behaviour was
+left as it is.
+
+| Design text | What the code does | Why |
+|---|---|---|
+| 7.3 step 2: the native asset contract gives `unsupported_interface` | It gives `vault_not_a_contract` ("is a Stellar Asset Contract"). **Not changed.** **TERBUKTI** (run on Mainnet) | The contract check runs before the interface probe, and a Stellar Asset Contract has no Wasm |
+| 7.3 step 2 and 8: PR 2 makes no `invoke` | Preflight simulates `decimals` on the native asset contract with `--send=no`, so `--source-address` is required | It shows the endpoint can simulate, and puts an `invoke` in the log as evidence |
+| 1.2: the passphrase is not a setting | `--network-passphrase` exists and accepts only the Mainnet passphrase; anything else is `network_mismatch` | `commitments.md` names the passphrase as a setting |
+| 1.2: one process-wide `Network` value | The network flags are passed to each preflight step | Only preflight reaches Mainnet in this PR |
+| 2: Testnet-class lists pass untouched | The environment variables are removed from Testnet commands too | Security fix, see `changelog.md` |
+| 8: Testnet behaviour is unchanged | Testnet preflight also checks the passphrase with `network info` | Security fix, see `changelog.md` |
+| 8: `mainnet_read_only` mode comes in PR 4 | The preflight object and its Markdown report already carry it | Without it a Mainnet report would say `testnet` |
+| not described | After a passed Mainnet preflight: `mainnet_checks_not_available`, exit 2 | No check exists for Mainnet yet; exit 0 would read as a pass |
+

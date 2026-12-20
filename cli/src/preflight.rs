@@ -20,7 +20,9 @@
 use serde::Serialize;
 
 use crate::interface::{self, Assessment, Mismatch, TokenArgs};
-use crate::rpc::{diagnose_info_hash, run_stellar, ErrorClass, RpcError};
+use crate::labels;
+use crate::net;
+use crate::rpc::{diagnose_info, diagnose_info_hash, run_stellar, ErrorClass, RpcError};
 
 /// Lowest `stellar` major version the checks are known to work against.
 const MIN_STELLAR_MAJOR: u32 = 28;
@@ -64,6 +66,17 @@ pub struct PreflightError {
 /// `code` of the preflight error for a contract without the SEP-56 interface.
 pub const UNSUPPORTED_INTERFACE: &str = "unsupported_interface";
 
+/// `code` when the endpoint of the named network reports another passphrase.
+pub const NETWORK_MISMATCH: &str = "network_mismatch";
+/// `code` of a Mainnet run without an RPC URL.
+pub const MAINNET_RPC_MISSING: &str = "mainnet_rpc_missing";
+/// `code` of a Mainnet run whose source address may not be used.
+pub const MAINNET_ADDRESS_REFUSED: &str = "mainnet_address_refused";
+/// `code` when the endpoint could not simulate a read.
+pub const MAINNET_SIMULATION_FAILED: &str = "mainnet_simulation_failed";
+/// `code` of a Mainnet run that passed preflight: no check runs there yet.
+pub const MAINNET_CHECKS_NOT_AVAILABLE: &str = "mainnet_checks_not_available";
+
 impl PreflightError {
     fn new(code: &'static str, problem: String, fix: String) -> Self {
         PreflightError {
@@ -91,11 +104,22 @@ impl PreflightError {
     /// contract without the SEP-56 interface, "Prerequisite missing" otherwise
     /// (as before).
     pub fn headline(&self) -> &'static str {
-        if self.code == UNSUPPORTED_INTERFACE {
-            "Unsupported interface"
-        } else {
-            "Prerequisite missing"
+        match self.code {
+            UNSUPPORTED_INTERFACE => "Unsupported interface",
+            MAINNET_CHECKS_NOT_AVAILABLE => "No checks on Mainnet",
+            _ => "Prerequisite missing",
         }
+    }
+
+    /// The error of a command log that could not be opened.
+    pub fn command_log_unwritable(path: &str, why: &str, mode: &'static str) -> Self {
+        let mut error = PreflightError::new(
+            "command_log_unwritable",
+            format!("the command log {path} could not be opened: {why}"),
+            "Give --command-log a path that can be written, or leave it out.".to_string(),
+        );
+        error.mode = mode;
+        error
     }
 }
 
@@ -133,6 +157,8 @@ fn install_hint() -> String {
 pub async fn run(vault: &str, accounts: &[&str]) -> Result<Preflight, PreflightError> {
     check_stellar_available().await?;
     check_identities(accounts).await?;
+    check_vault_address(vault)?;
+    check_network(&net::testnet_flags(), net::TESTNET_PASSPHRASE, "testnet", vault).await?;
     check_vault_is_a_contract(vault).await?;
     let mut warnings = Vec::new();
     let (warning, token_args) = check_interface(vault).await?;
@@ -244,8 +270,13 @@ async fn check_identities(accounts: &[&str]) -> Result<(), PreflightError> {
 
 /// (c) The vault address is a Soroban contract that exists on testnet.
 async fn check_vault_is_a_contract(vault: &str) -> Result<(), PreflightError> {
-    // Catch an obviously malformed address before spending a round trip, so
-    // the message names the real problem instead of relaying an RPC error.
+    check_vault_address(vault)?;
+    contract_hash_read(vault, &net::testnet_flags(), "testnet").await
+}
+
+/// Catch an obviously malformed address before spending a round trip, so the
+/// message names the real problem instead of relaying an RPC error.
+fn check_vault_address(vault: &str) -> Result<(), PreflightError> {
     let well_formed = vault.len() == 56
         && vault.starts_with('C')
         && vault.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
@@ -259,17 +290,17 @@ async fn check_vault_is_a_contract(vault: &str) -> Result<(), PreflightError> {
             "Pass a deployed vault's contract address with --vault.".to_string(),
         ));
     }
+    Ok(())
+}
 
-    let args = vec![
-        "contract".to_string(),
-        "info".to_string(),
-        "hash".to_string(),
-        "--contract-id".to_string(),
-        vault.to_string(),
-        "--network".to_string(),
-        "testnet".to_string(),
-        "--quiet".to_string(),
-    ];
+/// `stellar contract info hash` on the given network: does the address have
+/// Wasm of its own there? A read; nothing is invoked.
+async fn contract_hash_read(vault: &str, network: &[String], name: &str) -> Result<(), PreflightError> {
+    let mut args: Vec<String> =
+        ["contract", "info", "hash", "--contract-id", vault].iter().map(|s| s.to_string()).collect();
+    args.extend_from_slice(network);
+    let without_quiet = args.clone();
+    args.push("--quiet".to_string());
 
     match run_stellar(&args).await {
         Ok(_) => Ok(()),
@@ -277,22 +308,247 @@ async fn check_vault_is_a_contract(vault: &str) -> Result<(), PreflightError> {
             // With `--quiet` the CLI prints nothing about why it failed, so the
             // raw error would only say "exit code Some(1)". Ask once, without
             // `--quiet` (read-only), and name the actual cause.
-            let diagnosis = diagnose_info_hash(vault, &e).await;
+            let diagnosis = if name == "testnet" {
+                diagnose_info_hash(vault, &e).await
+            } else {
+                diagnose_info(&e, without_quiet).await
+            };
             Err(PreflightError::new(
                 "vault_not_a_contract",
-                vault_not_a_contract_problem(vault, diagnosis.class, diagnosis.raw.as_deref()),
-                "Check the address, and that it is deployed on testnet rather than \
-                 another network."
-                    .to_string(),
+                problem_on(name, vault, diagnosis.class, diagnosis.raw.as_deref()),
+                format!(
+                    "Check the address, and that it is deployed on {name} rather than \
+                     another network."
+                ),
             ))
         }
     }
 }
 
+/// The endpoint of the named network must report that network's passphrase.
+/// A local config entry called `testnet` can point anywhere, and this is what
+/// notices it. A read; nothing is invoked.
+async fn check_network(
+    network: &[String],
+    expected: &str,
+    name: &str,
+    vault: &str,
+) -> Result<(), PreflightError> {
+    let mut args: Vec<String> = vec!["network".to_string(), "info".to_string()];
+    args.extend_from_slice(network);
+    args.extend(["--output", "json", "--quiet"].map(str::to_string));
+
+    let fix = if name == "testnet" {
+        "Check the connection, and any local network entry called `testnet` \
+         (`stellar network ls --long`); remove or correct it."
+    } else {
+        "Check the connection and the RPC URL; it must be a Mainnet endpoint."
+    };
+
+    let Ok(out) = run_stellar(&args).await else {
+        return Err(PreflightError::new(
+            "vault_not_a_contract",
+            format!("The {name} RPC could not be reached, so {vault} could not be looked up."),
+            fix.to_string(),
+        ));
+    };
+    let reported = serde_json::from_str::<serde_json::Value>(&out)
+        .ok()
+        .and_then(|v| v.get("passphrase").and_then(|p| p.as_str()).map(str::to_string));
+    match reported {
+        Some(found) if found == expected => Ok(()),
+        found => Err(PreflightError::new(
+            NETWORK_MISMATCH,
+            match found {
+                Some(found) => format!(
+                    "the {name} endpoint reports the passphrase \"{found}\", not \"{expected}\". \
+                     No check was run."
+                ),
+                None => format!(
+                    "the {name} endpoint did not report a passphrase, so it could not be \
+                     confirmed. No check was run."
+                ),
+            },
+            fix.to_string(),
+        )),
+    }
+}
+
+/// What a Mainnet run was given.
+pub struct MainnetSettings {
+    /// From `--rpc-url`, else `AEGIS_MAINNET_RPC_URL`.
+    pub rpc_url: Option<String>,
+    /// From `--network-passphrase`; only the Mainnet one is accepted.
+    pub passphrase: Option<String>,
+    /// From `--source-address`: the public key simulations are made from.
+    pub source_address: Option<String>,
+}
+
+/// The RPC URL of a Mainnet run: the flag wins over the variable, and an empty
+/// value counts as none.
+pub fn resolve_rpc_url(flag: Option<String>, variable: Option<String>) -> Option<String> {
+    [flag, variable].into_iter().flatten().map(|u| u.trim().to_string()).find(|u| !u.is_empty())
+}
+
+/// How a Mainnet run ended. No check runs on Mainnet in this version, so there
+/// is always an error object; a run whose preflight passed says so in its code.
+pub struct MainnetOutcome {
+    pub warnings: Vec<String>,
+    pub error: PreflightError,
+}
+
+/// The Mainnet preflight: reads and one simulation, nothing signed or sent.
+pub async fn run_mainnet(vault: &str, settings: &MainnetSettings) -> MainnetOutcome {
+    let mut warnings = Vec::new();
+    let mut error = match mainnet_steps(vault, settings, &mut warnings).await {
+        Ok(()) => PreflightError::new(
+            MAINNET_CHECKS_NOT_AVAILABLE,
+            format!(
+                "preflight passed for {vault} on Mainnet. This version runs no checks on \
+                 Mainnet, so there is no result about the vault."
+            ),
+            "Run the checks on a Testnet deployment of the vault (--network testnet, the \
+             default)."
+                .to_string(),
+        ),
+        Err(error) => error,
+    };
+    error.mode = labels::MODE_MAINNET_READ_ONLY;
+    MainnetOutcome { warnings, error }
+}
+
+async fn mainnet_steps(
+    vault: &str,
+    settings: &MainnetSettings,
+    warnings: &mut Vec<String>,
+) -> Result<(), PreflightError> {
+    // What was given, before any process is started.
+    let Some(rpc_url) = settings.rpc_url.as_deref() else {
+        return Err(PreflightError::new(
+            MAINNET_RPC_MISSING,
+            "a Mainnet run needs an RPC URL, and none was given; no endpoint is built in".to_string(),
+            "Pass --rpc-url <URL> or set AEGIS_MAINNET_RPC_URL.".to_string(),
+        ));
+    };
+    if let Some(passphrase) = settings.passphrase.as_deref()
+        && passphrase != net::MAINNET_PASSPHRASE
+    {
+        return Err(PreflightError::new(
+            NETWORK_MISMATCH,
+            format!(
+                "--network-passphrase is not the Mainnet passphrase \"{}\"",
+                net::MAINNET_PASSPHRASE
+            ),
+            "Leave --network-passphrase out, or give exactly the Mainnet passphrase.".to_string(),
+        ));
+    }
+    let source = match settings.source_address.as_deref() {
+        Some(source) if net::is_public_key(source) => source,
+        given => {
+            return Err(address_refused(match given {
+                Some(_) => "--source-address is not a public key (G…)",
+                None => "a Mainnet run needs --source-address",
+            }));
+        }
+    };
+    check_vault_address(vault)?;
+
+    check_stellar_available().await?;
+    check_not_a_local_identity(source).await?;
+
+    let network = net::mainnet_flags(rpc_url);
+    check_network(&network, net::MAINNET_PASSPHRASE, "Mainnet", vault).await?;
+    check_simulation(&network, source).await?;
+    contract_hash_read(vault, &network, "Mainnet").await?;
+
+    match interface::probe_on(vault, &network).await.assessment {
+        Assessment::Complete => Ok(()),
+        Assessment::Incomplete { missing, mismatched } => {
+            Err(PreflightError::unsupported_interface(vault, missing, mismatched))
+        }
+        Assessment::Unreadable(reason) => {
+            warnings.push(format!("the interface of {vault} could not be read ({reason})"));
+            Ok(())
+        }
+    }
+}
+
+fn address_refused(why: &str) -> PreflightError {
+    PreflightError::new(
+        MAINNET_ADDRESS_REFUSED,
+        why.to_string(),
+        "Pass --source-address with a public key (G…) that is not one of the identities \
+         in your local Stellar key store."
+            .to_string(),
+    )
+}
+
+/// The source address must not belong to a local identity, so that no key on
+/// this machine could ever stand behind a Mainnet call. If the identities
+/// cannot all be read, the address is refused.
+async fn check_not_a_local_identity(source: &str) -> Result<(), PreflightError> {
+    let unreadable = || {
+        address_refused(
+            "the local identities could not all be read, so --source-address could not be \
+             compared with them",
+        )
+    };
+    let listed = run_stellar(&["keys".to_string(), "ls".to_string()]).await.map_err(|_| unreadable())?;
+    for name in listed.lines().map(str::trim).filter(|name| !name.is_empty()) {
+        let args = ["keys".to_string(), "address".to_string(), name.to_string()];
+        let address = run_stellar(&args).await.map_err(|_| unreadable())?;
+        let address = address.trim();
+        if !net::is_public_key(address) {
+            return Err(unreadable());
+        }
+        if address == source {
+            return Err(address_refused(&format!(
+                "--source-address is the address of the local identity `{name}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// One read simulated from the source address: `decimals` on the native asset
+/// contract, with `--send=no`.
+async fn check_simulation(network: &[String], source: &str) -> Result<(), PreflightError> {
+    let failed = |e: RpcError| {
+        PreflightError::new(
+            MAINNET_SIMULATION_FAILED,
+            format!(
+                "a read-only simulation (`decimals` on the native asset contract) failed on \
+                 this endpoint, so the vault was not looked at: {e}"
+            ),
+            "Check the RPC URL, or use another Mainnet RPC provider.".to_string(),
+        )
+    };
+
+    let mut id_args: Vec<String> =
+        ["contract", "id", "asset", "--asset", "native"].iter().map(|s| s.to_string()).collect();
+    id_args.extend_from_slice(network);
+    id_args.push("--quiet".to_string());
+    let native = run_stellar(&id_args).await.map_err(failed)?;
+
+    let mut args: Vec<String> = ["contract", "invoke", "--id", native.trim(), "--source-account", source]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    args.extend_from_slice(network);
+    args.extend(["--quiet", "--send=no", "--", "decimals"].map(str::to_string));
+    run_stellar(&args).await.map_err(failed)?;
+    Ok(())
+}
+
 /// The sentence shown when the target could not be confirmed as a contract
 /// with Wasm of its own. Built from what `stellar` said when asked again
 /// without `--quiet`; never relays an exit code or a placeholder.
+#[cfg(test)]
 fn vault_not_a_contract_problem(vault: &str, class: ErrorClass, raw: Option<&str>) -> String {
+    problem_on("testnet", vault, class, raw)
+}
+
+fn problem_on(network: &str, vault: &str, class: ErrorClass, raw: Option<&str>) -> String {
     let raw = raw.unwrap_or("");
     if raw.contains("network built-in asset contract") {
         format!(
@@ -300,12 +556,12 @@ fn vault_not_a_contract_problem(vault: &str, class: ErrorClass, raw: Option<&str
              not a SEP-56 vault."
         )
     } else if raw.contains("contract not found") {
-        format!("{vault} is not a contract on testnet.")
+        format!("{vault} is not a contract on {network}.")
     } else if class == ErrorClass::Network {
-        format!("The testnet RPC could not be reached, so {vault} could not be looked up.")
+        format!("The {network} RPC could not be reached, so {vault} could not be looked up.")
     } else {
         format!(
-            "{vault} could not be confirmed as a contract on testnet: it does not exist \
+            "{vault} could not be confirmed as a contract on {network}: it does not exist \
              there, or it has no Wasm of its own (a Stellar Asset Contract has none)."
         )
     }
@@ -444,5 +700,191 @@ mod tests {
     fn returns_nothing_when_there_is_no_version_to_read() {
         assert_eq!(parse_major("stellar"), None);
         assert_eq!(parse_major(""), None);
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+    use crate::net::{mainnet_policy, MAINNET_PASSPHRASE, TESTNET_PASSPHRASE};
+    use crate::rpc::testing;
+
+    const RPC: &str = "https://rpc.example.org";
+    const VAULT: &str = "CAMDXP2QABDOUMU6F6WPQ5HVKVXCD4MOWPLBZF4KHIBXAD7NT3AGYTNF";
+    const NATIVE: &str = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+    /// Public keys (no secret exists for either in this repository).
+    const SOURCE: &str = "GADM7IRJPB5WVSD5CGLEMMWHWUP7TPCX63F75FWXOYU3UWVYHA4LNNF6";
+    const LOCAL: &str = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+    const CONFORMING_SPEC: &str = include_str!("../testdata/interface/reference.json");
+    const OTHER_SPEC: &str = include_str!("../testdata/interface/celengan.json");
+
+    /// What the fake `stellar` answers.
+    #[derive(Clone, Copy, PartialEq)]
+    enum World {
+        Good,
+        AssetContract,
+        NotSep56,
+        TestnetEndpoint,
+        Unreachable,
+        SimulationFails,
+        LocalSource,
+        UnreadableIdentity,
+    }
+
+    fn failed() -> RpcError {
+        RpcError::CommandFailed { exit_code: Some(1), stderr: "error: client error (Connect)".to_string() }
+    }
+
+    fn reply(world: World, args: &[String]) -> Result<String, RpcError> {
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        match words.as_slice() {
+            ["--version"] => Ok("stellar 28.0.0 (fake)".to_string()),
+            ["keys", "ls"] => Ok("alice\nbob".to_string()),
+            ["keys", "address", "bob"] if world == World::UnreadableIdentity => Err(failed()),
+            ["keys", "address", "bob"] if world == World::LocalSource => Ok(SOURCE.to_string()),
+            ["keys", "address", _] => Ok(LOCAL.to_string()),
+            ["network", "info", ..] => match world {
+                World::Unreachable => Err(failed()),
+                World::TestnetEndpoint => Ok(format!(r#"{{"passphrase":"{TESTNET_PASSPHRASE}"}}"#)),
+                _ => Ok(format!(r#"{{"passphrase":"{MAINNET_PASSPHRASE}"}}"#)),
+            },
+            ["contract", "id", "asset", ..] => Ok(NATIVE.to_string()),
+            ["contract", "invoke", ..] if world == World::SimulationFails => Err(failed()),
+            ["contract", "invoke", ..] => Ok("7".to_string()),
+            ["contract", "info", "hash", ..] if world == World::AssetContract => Err(failed()),
+            ["contract", "info", "hash", ..] => Ok("ab".repeat(32)),
+            ["contract", "info", "interface", ..] => Ok(
+                if world == World::NotSep56 { OTHER_SPEC } else { CONFORMING_SPEC }.to_string(),
+            ),
+            _ => panic!("a command the Mainnet preflight must not run: {words:?}"),
+        }
+    }
+
+    fn settings() -> MainnetSettings {
+        MainnetSettings {
+            rpc_url: Some(RPC.to_string()),
+            passphrase: None,
+            source_address: Some(SOURCE.to_string()),
+        }
+    }
+
+    /// Runs the Mainnet preflight in the given world and returns the error code
+    /// and every argument list `run_stellar` started a command with.
+    async fn run_in(world: World, settings: MainnetSettings) -> (&'static str, Vec<Vec<String>>) {
+        testing::install(move |args| reply(world, args));
+        let outcome = run_mainnet(VAULT, &settings).await;
+        assert_eq!(outcome.error.mode, "mainnet_read_only");
+        (outcome.error.code, testing::take_calls())
+    }
+
+    /// SOW 2 evidence: whatever happens, the Mainnet path only reads and
+    /// simulates. No command signs, sends, uploads or deploys.
+    #[tokio::test]
+    async fn mainnet_path_never_signs_or_submits_a_transaction() {
+        let mut invokes = 0;
+        for (world, code) in [
+            (World::Good, MAINNET_CHECKS_NOT_AVAILABLE),
+            (World::AssetContract, "vault_not_a_contract"),
+            (World::NotSep56, UNSUPPORTED_INTERFACE),
+            (World::TestnetEndpoint, NETWORK_MISMATCH),
+            (World::Unreachable, "vault_not_a_contract"),
+            (World::SimulationFails, MAINNET_SIMULATION_FAILED),
+            (World::LocalSource, MAINNET_ADDRESS_REFUSED),
+            (World::UnreadableIdentity, MAINNET_ADDRESS_REFUSED),
+        ] {
+            let (found, calls) = run_in(world, settings()).await;
+            assert_eq!(found, code);
+            for call in calls {
+                assert_eq!(mainnet_policy(&call), Ok(()), "{call:?}");
+                assert!(!net::is_testnet_class(&call), "{call:?}");
+                for forbidden in ["deploy", "upload", "install", "tx", "generate", "fund", "secret", "sign", "--send=yes"] {
+                    assert!(!call.iter().any(|a| a == forbidden), "{forbidden}: {call:?}");
+                }
+                assert!(!call.iter().any(|a| a.starts_with("--sign-with")), "{call:?}");
+                if call.get(1).map(String::as_str) == Some("invoke") {
+                    invokes += 1;
+                    assert_eq!(call.iter().filter(|a| *a == "--send=no").count(), 1, "{call:?}");
+                    let at = call.iter().position(|a| a == "--source-account").unwrap();
+                    assert_eq!(call[at + 1], SOURCE, "{call:?}");
+                }
+            }
+        }
+        assert!(invokes >= 3, "the simulation was not reached: {invokes}");
+    }
+
+    #[tokio::test]
+    async fn mainnet_without_rpc_url_is_refused_with_no_stellar_call() {
+        let (code, calls) = run_in(World::Good, MainnetSettings { rpc_url: None, ..settings() }).await;
+        assert_eq!(code, MAINNET_RPC_MISSING);
+        assert!(calls.is_empty(), "{calls:?}");
+    }
+
+    #[test]
+    fn rpc_url_flag_wins_over_the_variable() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(resolve_rpc_url(s("https://flag"), s("https://env")), s("https://flag"));
+        assert_eq!(resolve_rpc_url(None, s("https://env")), s("https://env"));
+        assert_eq!(resolve_rpc_url(s(" "), s("https://env")), s("https://env"));
+        assert_eq!(resolve_rpc_url(None, s("")), None);
+    }
+
+    #[tokio::test]
+    async fn another_passphrase_setting_is_network_mismatch_with_no_stellar_call() {
+        let given = MainnetSettings { passphrase: Some(TESTNET_PASSPHRASE.to_string()), ..settings() };
+        let (code, calls) = run_in(World::Good, given).await;
+        assert_eq!(code, NETWORK_MISMATCH);
+        assert!(calls.is_empty(), "{calls:?}");
+        let given = MainnetSettings { passphrase: Some(MAINNET_PASSPHRASE.to_string()), ..settings() };
+        assert_eq!(run_in(World::Good, given).await.0, MAINNET_CHECKS_NOT_AVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn another_passphrase_from_the_rpc_is_network_mismatch() {
+        let (code, calls) = run_in(World::TestnetEndpoint, settings()).await;
+        assert_eq!(code, NETWORK_MISMATCH);
+        // Nothing is asked about the vault after the mismatch.
+        assert!(calls.iter().all(|c| c[0] != "contract"), "{calls:?}");
+    }
+
+    #[tokio::test]
+    async fn source_address_that_is_not_a_public_key_is_refused() {
+        for given in [None, Some("alice".to_string()), Some(VAULT.to_string())] {
+            let (code, calls) = run_in(World::Good, MainnetSettings { source_address: given, ..settings() }).await;
+            assert_eq!(code, MAINNET_ADDRESS_REFUSED);
+            assert!(calls.is_empty(), "{calls:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn source_address_of_a_local_identity_is_refused_before_any_network_call() {
+        let (code, calls) = run_in(World::LocalSource, settings()).await;
+        assert_eq!(code, MAINNET_ADDRESS_REFUSED);
+        assert!(calls.iter().all(|c| c[0] == "keys" || c[0] == "--version"), "{calls:?}");
+    }
+
+    #[tokio::test]
+    async fn testnet_endpoint_with_another_passphrase_is_network_mismatch() {
+        testing::install(|_| Ok(format!(r#"{{"passphrase":"{MAINNET_PASSPHRASE}"}}"#)));
+        let Err(error) = check_network(&net::testnet_flags(), TESTNET_PASSPHRASE, "testnet", VAULT).await else {
+            panic!("a Mainnet passphrase passed the Testnet check")
+        };
+        assert_eq!(error.code, NETWORK_MISMATCH);
+        assert_eq!(error.mode, "testnet");
+        assert_eq!(testing::take_calls().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn testnet_argument_lists_are_unchanged() {
+        testing::install(|args| reply(World::Good, args));
+        assert!(check_vault_is_a_contract(VAULT).await.is_ok());
+        interface::probe(VAULT).await;
+        let calls: Vec<String> = testing::take_calls().iter().map(|c| c.join(" ")).collect();
+        assert_eq!(
+            calls,
+            [
+                format!("contract info hash --contract-id {VAULT} --network testnet --quiet"),
+                format!("contract info interface --contract-id {VAULT} --network testnet --output json --quiet"),
+            ]
+        );
     }
 }

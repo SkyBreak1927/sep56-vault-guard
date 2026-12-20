@@ -10,9 +10,18 @@ Rust (repo root, Cargo workspace):
 
 ```bash
 cargo build --release -p sep56-vault-guard   # always pass -p; plain `cargo build` also builds the 5 contracts in contracts/
-cargo test -p sep56-vault-guard              # unit tests only (no testnet)
-./target/release/sep56-vault-guard --vault <CONTRACT_ID> --output text|json [--status-file <path>]
+cargo test -p sep56-vault-guard              # unit tests + process tests in cli/tests/ (no testnet; process tests need `stellar` on PATH)
+./target/release/sep56-vault-guard --vault <CONTRACT_ID> --output text|json [--status-file <path>] [--command-log <path>]
 ```
+
+Mainnet (read-only, `--network mainnet`): nothing is signed or sent, and this version always stops after preflight with exit 2 (`mainnet_checks_not_available` when preflight passes). Flags, all refused (usage error, exit 2) without `--network mainnet`, and `--vault` must be given explicitly:
+- `--rpc-url <URL>`, falling back to env `AEGIS_MAINNET_RPC_URL`; neither → `mainnet_rpc_missing`.
+- `--network-passphrase`: accepted only if it is the Mainnet passphrase.
+- `--source-address <G…>`: required; the public key simulations are made from. A local identity's address → `mainnet_address_refused`.
+
+`--command-log <path>` (either network) appends every `stellar` command of the run as one JSON line (args with URLs redacted, gate verdict, env vars removed).
+
+The 11 `STELLAR_*` env vars in `net::SCRUBBED_ENV` (e.g. `STELLAR_RPC_URL`, `STELLAR_NETWORK_PASSPHRASE`, `STELLAR_SEND`, `STELLAR_ACCOUNT`) are removed from every `stellar` process on **both** networks, so they cannot redirect a Testnet run or select another RPC. A local network entry named `testnet` whose endpoint reports another passphrase → `network_mismatch`, exit 2, before any check.
 
 Running the CLI needs Stellar CLI ≥ v28 on PATH (spawned directly, not via a shell) and seven funded testnet identities: `alice bob carol dave erin frank grace` (`stellar keys generate <name> --network testnet --fund`). A run takes ~1 min of real testnet round trips. Exit codes (`exit_code` in `cli/src/main.rs`):
 - `0`: no check failed and none was inconclusive. NOT_APPLICABLE counts neither way.
@@ -38,14 +47,16 @@ Server (`cd server`): `npm start`. For local dev with the web UI: `PORT=4000 ALL
 **CLI (`cli/src/`)**
 - `main.rs` — clap args, runs preflight, then two concurrent groups via `tokio::join!`: the 7 conformance checks run **sequentially** on the target vault as `alice`; the 4 security checks run **concurrently** with each other and with the conformance sequence. Each concurrent check has its own named identity(ies) because concurrent `stellar` transactions from the same account race on sequence numbers. Adding a check means assigning it a dedicated account (and adding it to `docker-entrypoint.sh` and the README list).
 - `checks/mod.rs` — all 11 checks. Conformance checks call `deposit`/`mint`/`withdraw`/`redeem` on the real target vault and **mutate its state**. Security checks resolve the target's wasm hash/asset/`decimals_offset` (`resolve_target_vault`), deploy a throwaway clone, and attack the clone; they require the vault constructor `(name, symbol, asset, decimals_offset)` and a `query_asset` fn.
-- `rpc.rs` — every chain interaction shells out to `stellar contract invoke/deploy`. Network is hardcoded to testnet; there is intentionally no mainnet flag.
-- `preflight.rs` — stellar version, identities, target-is-a-contract, the interface probe, balances → exit 2 on failure.
+- `rpc.rs` — every chain interaction shells out to `stellar` through `run_stellar`, the only process spawn. It applies the read-only gate (`net::mainnet_policy`), removes the `STELLAR_*` env vars, writes the command log, and redacts URLs in stderr for non-Testnet commands.
+- `net.rs` — network passphrases and flags, the gate (only reads and `--send=no` simulations may reach a non-Testnet network), the env scrub list, URL redaction.
+- `command_log.rs` — the `--command-log` JSON lines.
+- `preflight.rs` — stellar version, the Testnet network check (`network_mismatch`), identities, target-is-a-contract, the interface probe, balances → exit 2 on failure. `run_mainnet` is the separate read-only Mainnet preflight (RPC, passphrase, source address not a local identity, one `--send=no` simulation, contract and interface reads).
 - `interface.rs` — the interface probe. It reads the target's spec with `stellar contract info interface --output json`, a ledger read with no invoke. It then compares the 16 SEP-56 functions the conformance checks call by name, argument names and types, and return type. Missing or different → preflight `unsupported_interface`. An unreadable spec → a warning, and the run goes ahead as before. `query_asset`, `decimals` and the constructor, which only the security checks need, are not probed. Those checks still give NOT_APPLICABLE without them. Fixture specs live in `cli/testdata/interface/`.
   - The same spec read also gives the parameter names of `approve` and `allowance` (`token_arg_names`). `access_control_probing` passes its values under those names, by position, because Stellar CLI v28 takes named arguments only.
   - Rule (b-anchored): the types must be `address, address, i128, u32` and `address, address -> i128`, and the second argument must be named `spender`.
   - Any other shape, or an unreadable spec, makes that check NOT_APPLICABLE with `token_interface_mismatch`.
 - `labels.rs` — the report labels.
-  - `mode` (`testnet`), `spec` (`SEP-0056 v0.1.2 (Draft)`) and `runs_on` (`target` / `temporary_copy`) go on every JSON row. `mode` and `spec` also go on the preflight object.
+  - `mode` (`testnet`; `mainnet_read_only` on a Mainnet preflight object), `spec` (`SEP-0056 v0.1.2 (Draft)`) and `runs_on` (`target` / `temporary_copy`) go on every JSON row. `mode` and `spec` also go on the preflight object.
   - `reason {code, message}` goes on every non-PASS row:
     - FAIL rows get `behavior_mismatch` (conformance), `security_finding` (security) or `interface_missing` (from `Stop::CommandFail`), with no `reason_code`.
     - INCONCLUSIVE and NOT_APPLICABLE rows get `reason.code` = `reason_code`.

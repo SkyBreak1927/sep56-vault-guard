@@ -114,7 +114,8 @@ berjalan di Mainnet.
    Perintah `--network testnet` bisa dibelokkan ke jaringan lain, termasuk
    Mainnet, lewat `STELLAR_RPC_URL` + `STELLAR_NETWORK_PASSPHRASE`, atau lewat
    entri jaringan lokal bernama `testnet` (TERBUKTI). Perbaikan ada di
-   `dev-sow2` sejak PR 2 D1 (branch `sow2/mainnet-network`); lihat
+   `dev-sow2` sejak PR 2 D1 (#71, `2848af0`; branch `sow2/mainnet-network`
+   sudah dihapus setelah PR itu masuk); lihat
    `changelog.md` 20 Des 2026. Binary rilis v0.5.0 tetap memiliki celah itu
    sampai ada rilis baru, yang butuh perintah Pandebu.
 
@@ -124,8 +125,10 @@ berjalan di Mainnet.
    berstatus selesai. Tabel Markdown CLI punya `Mode`, `Spec`, `Runs on`, tanpa
    `reason`; ekspor Markdown web juga tidak (TERBUKTI, dibaca di `markdown.rs`,
    `report.ts`, dan contoh laporan).
-2. **Passphrase Mainnet.** Komitmen: RPC URL dan passphrase adalah setelan.
-   Desain: passphrase ditetapkan di kode, hanya RPC URL yang bisa diatur.
+2. **Passphrase Mainnet (selesai).** Komitmen: RPC URL dan passphrase adalah
+   setelan. Sejak PR #71 ada `--network-passphrase`, yang hanya menerima
+   passphrase Mainnet (TERBUKTI, dibaca di `preflight.rs`). Selisih dengan
+   `commitments.md` dianggap selesai.
 3. **`max_*`.** Komitmen: dibaca. Desain: tidak ada baris sendiri; hanya
    `max_deposit` di ringkasan, sisanya di dalam simulasi yang butuh
    `--depositor` / `--holder`.
@@ -133,8 +136,7 @@ berjalan di Mainnet.
    INCONCLUSIVE, sekarang PASS).
 5. **"6 reference vaults"** tidak disebut namanya di `commitments.md`; daftarnya
    diputuskan di bagian 9.
-6. **Tenggat 30 hari.** Tanggal mulai tidak tercatat di repo. Pekerjaan SOW 2
-   pertama bertanggal 16 November 2026, 34 hari sebelum handoff ini.
+6. **Tenggat 30 hari.** Tanggal mulai kini tercatat di bagian 11.
 
 ## 8. Janji yang belum punya rencana
 
@@ -184,3 +186,18 @@ Reference tidak).
   berhenti di probe baca-saja.
 - Semua pekerjaan Testnet saja, kecuali panggilan baca ke Mainnet yang
   diizinkan per tugas. Tidak ada tag atau rilis dari SOW 2.
+
+## 11. Jadwal
+
+Sprint SOW 2 mulai Selasa, 15 Desember 2026, saat dana cair (keterangan
+Pandebu, 21 Des 2026). Tenggatnya 13 Januari 2027.
+
+| Minggu | Tanggal |
+|---|---|
+| 1 | 15–21 Des 2026 |
+| 2 | 22–28 Des 2026 |
+| 3 | 29 Des 2026 – 4 Jan 2027 |
+| 4 | 5–13 Jan 2027 |
+
+Pekerjaan pertama yang tercatat di repo untuk SOW 2 bertanggal 16 November 2026
+(PR #56), sebelum sprint ini dimulai.

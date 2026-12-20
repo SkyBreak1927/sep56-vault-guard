@@ -199,6 +199,15 @@ pub fn run_report(info: &RunInfo<'_>, results: &[CheckResult]) -> String {
 /// information as the `{error, code, problem, fix}` object of `--output json`.
 pub fn preflight_report(vault: &str, cli_version: &str, failure: &PreflightError) -> String {
     let mut lines = header(vault, cli_version);
+    if failure.mode == labels::MODE_MAINNET_READ_ONLY {
+        for line in &mut lines {
+            if line.starts_with("- Network:") {
+                *line = "- Network: Mainnet (read only)".to_string();
+            } else if line.starts_with("- Mode:") {
+                *line = MAINNET_MODE_LINE.to_string();
+            }
+        }
+    }
     lines.push(format!("- Result: {}, no checks were run", failure.headline()));
     lines.push(String::new());
     lines.push("## Error".to_string());
@@ -245,6 +254,10 @@ pub fn preflight_report(vault: &str, cli_version: &str, failure: &PreflightError
 }
 
 /// The title and the list lines both reports start with.
+/// The `Mode:` line of a Mainnet report.
+const MAINNET_MODE_LINE: &str = "- Mode: Mainnet read-only. Calls on Mainnet are reads, or simulations \
+                                  with --send=no; nothing is signed or sent.";
+
 fn header(vault: &str, cli_version: &str) -> Vec<String> {
     vec![
         TITLE.to_string(),

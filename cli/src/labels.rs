@@ -10,10 +10,12 @@ use serde::Serialize;
 
 use crate::checks::{CheckResult, CheckStatus};
 
-/// How this run reaches the chain. Testnet is the only mode today: the 7
-/// conformance checks change the target vault's state there.
-/// `mainnet_read_only` is reserved for a later mode and never emitted.
+/// How this run reaches the chain. On Testnet the 7 conformance checks change
+/// the target vault's state.
 pub const MODE: &str = "testnet";
+
+/// `mode` of a Mainnet run: reads and simulations only.
+pub const MODE_MAINNET_READ_ONLY: &str = "mainnet_read_only";
 
 /// The SEP-56 text the checks were written against. Keep in step with
 /// VAULT_CHECKS.md and `SPEC_REFERENCE` in `web/src/lib/report.ts`.

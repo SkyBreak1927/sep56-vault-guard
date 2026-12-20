@@ -4,12 +4,14 @@
 //! Every `stellar` subprocess goes through `rpc::run_stellar`, which calls
 //! [`mainnet_policy`] first. A list of arguments is **Testnet-class** when it
 //! names exactly one network, `--network testnet`, and no RPC URL. Those lists
-//! are the ones the tool builds today, and the gate lets them through
-//! untouched. Every other list is checked against an allow-list, and anything
-//! not on it is refused before a process is started.
+//! are let through. Every other list is checked against an allow-list, and
+//! anything not on it is refused before a process is started.
 //!
-//! No flag in the CLI selects Mainnet yet. This module is the rule that code
-//! reaching Mainnet will have to pass, and the tests below prove it.
+//! Every process, Testnet-class or not, also loses the variables in
+//! [`SCRUBBED_ENV`], so the argument list is the only input that names a
+//! network, an account or a way to sign. A network entry called `testnet` in
+//! the local config is not covered by that; preflight checks the passphrase the
+//! endpoint reports (`preflight::check_network`).
 
 use std::fmt;
 
@@ -54,10 +56,31 @@ impl fmt::Display for Refusal {
     }
 }
 
+/// The passphrase of each network. A Mainnet run accepts no other value.
+pub const MAINNET_PASSPHRASE: &str = "Public Global Stellar Network ; September 2015";
+pub const TESTNET_PASSPHRASE: &str = "Test SDF Network ; September 2015";
+
+/// The flags that name Testnet, as the tool has always written them.
+pub fn testnet_flags() -> Vec<String> {
+    vec!["--network".to_string(), "testnet".to_string()]
+}
+
+/// The flags that name Mainnet: an endpoint and the fixed passphrase.
+pub fn mainnet_flags(rpc_url: &str) -> Vec<String> {
+    vec![
+        "--rpc-url".to_string(),
+        rpc_url.to_string(),
+        "--network-passphrase".to_string(),
+        MAINNET_PASSPHRASE.to_string(),
+    ]
+}
+
 /// Environment variables of the Stellar CLI (read from its `--help`, the
 /// `[env: …]` entries) that can change the network, the source account, whether
-/// a transaction is sent, or how it is signed. Removed from every process that
-/// is not Testnet-class, so the flags in the argument list are the only input.
+/// a transaction is sent, or how it is signed. Removed from every process, so
+/// the flags in the argument list are the only input. Without this,
+/// `STELLAR_RPC_URL` with `STELLAR_NETWORK_PASSPHRASE` replaces the network of
+/// a `--network testnet` command.
 /// `STELLAR_RPC_HEADERS` is not here: it carries an API key for an RPC provider
 /// and cannot make anything send.
 pub const SCRUBBED_ENV: [&str; 11] = [
@@ -74,12 +97,63 @@ pub const SCRUBBED_ENV: [&str; 11] = [
     "STELLAR_SIGN_WITH_LEDGER",
 ];
 
-/// The variables to remove from the process for this argument list: none for a
-/// Testnet-class list (so Testnet behaviour is unchanged), all of them
-/// otherwise.
-pub fn env_to_scrub(args: &[String]) -> impl Iterator<Item = &'static str> {
-    let scrub = !is_testnet_class(args);
-    SCRUBBED_ENV.iter().copied().filter(move |_| scrub)
+/// The variables to remove from a `stellar` process: the whole list, on either
+/// network.
+pub fn env_to_scrub() -> impl Iterator<Item = &'static str> {
+    SCRUBBED_ENV.iter().copied()
+}
+
+/// An RPC URL with everything that may carry a key taken out: the user part,
+/// the path, the query and the fragment. `https://name:pw@host:1/key?k=v`
+/// becomes `https://host:1/…`.
+pub fn redact_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return "…".to_string() };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let more = if tail.is_empty() || tail == "/" { "" } else { "/…" };
+    format!("{scheme}://{host}{more}")
+}
+
+/// An argument list as it may be written down: the value of `--rpc-url`, with
+/// or without a scheme, and every other web address cut to scheme and host.
+pub fn redact_args(args: &[String]) -> Vec<String> {
+    let mut url_next = false;
+    args.iter()
+        .map(|arg| {
+            let out = if url_next { redact_url(arg) } else { redact_urls(arg) };
+            url_next = arg == "--rpc-url";
+            out
+        })
+        .collect()
+}
+
+/// The same for text printed by a command that ran with `args`.
+pub fn redact_output(args: &[String], text: &str) -> String {
+    let rpc_url = args.iter().position(|a| a == "--rpc-url").and_then(|i| args.get(i + 1));
+    match rpc_url {
+        Some(url) if !url.is_empty() => redact_urls(&text.replace(url.as_str(), &redact_url(url))),
+        _ => redact_urls(text),
+    }
+}
+
+/// [`redact_url`] applied to every `http://` or `https://` address in a text.
+pub fn redact_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let start = ["http://", "https://"].iter().filter_map(|s| rest.find(s)).min();
+        let Some(start) = start else { break };
+        out.push_str(&rest[..start]);
+        let tail = &rest[start..];
+        let end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '(' | ')' | '<' | '>' | ','))
+            .unwrap_or(tail.len());
+        out.push_str(&redact_url(&tail[..end]));
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn has(args: &[String], token: &str) -> bool {
@@ -134,7 +208,8 @@ fn values_of<'a>(head: &'a [String], names: &[&str]) -> Vec<&'a str> {
 /// - `--version`;
 /// - `contract info hash …`, `contract info interface …`, `contract fetch …`,
 ///   `contract id asset …`, `network info …`, `network health …`;
-/// - `keys address <name>` (local, prints a public address);
+/// - `keys address <name>` (local, prints a public address) and `keys ls`
+///   with no option (local, prints identity names);
 /// - `contract invoke …` with exactly one `--send=no`, one `G…` public key as
 ///   the source, `--rpc-url` and `--network-passphrase`, no `--network`, and none
 ///   of `--build-only`, `--view`, `--sign-with…`, or another `--send…`.
@@ -155,6 +230,7 @@ pub fn mainnet_policy(args: &[String]) -> Result<(), Refusal> {
         ("contract", "id", "asset") => Ok(()),
         ("network", "info" | "health", _) => Ok(()),
         ("keys", "address", name) if args.len() == 3 && !name.starts_with('-') => Ok(()),
+        ("keys", "ls", _) if args.len() == 2 => Ok(()),
         ("contract", "invoke", _) => invoke_policy(args),
         _ => Err(Refusal::NotAllowed(describe())),
     }
@@ -242,7 +318,6 @@ mod tests {
     use crate::rpc::{testing, RpcError};
     use std::collections::HashMap;
 
-    const MAINNET_PASSPHRASE: &str = "Public Global Stellar Network ; September 2015";
     const RPC: &str = "https://rpc.example.invalid";
 
     // ---- strkey helpers (public keys are built here, never typed in) --------
@@ -564,11 +639,8 @@ mod tests {
     // ---- the environment ----------------------------------------------------
 
     #[test]
-    fn the_environment_is_scrubbed_for_policed_lists_and_left_alone_for_testnet() {
-        let testnet = v(&["contract", "invoke", "--id", "C", "--source-account", "alice", "--network", "testnet", "--", "x"]);
-        assert_eq!(env_to_scrub(&testnet).count(), 0, "Testnet behaviour must not change");
-
-        let scrubbed: Vec<&str> = env_to_scrub(&good_invoke()).collect();
+    fn network_variables_are_removed_from_testnet_and_mainnet_commands_alike() {
+        let scrubbed: Vec<&str> = env_to_scrub().collect();
         for var in [
             "STELLAR_SEND", "STELLAR_INVOKE_VIEW", "STELLAR_ACCOUNT", "STELLAR_NETWORK", "STELLAR_NETWORK_PASSPHRASE",
             "STELLAR_RPC_URL", "STELLAR_SIGN_WITH_KEY", "STELLAR_SIGN_WITH_LAB", "STELLAR_SIGN_WITH_LEDGER",
@@ -576,6 +648,33 @@ mod tests {
             assert!(scrubbed.contains(&var), "{var}");
         }
         assert!(!scrubbed.contains(&"STELLAR_RPC_HEADERS"), "an RPC key is not a send risk");
+    }
+
+    #[test]
+    fn keys_ls_is_allowed_only_without_options() {
+        assert_eq!(mainnet_policy(&v(&["keys", "ls"])), Ok(()));
+        for args in [v(&["keys", "ls", "--long"]), v(&["keys", "ls", "-l"]), v(&["keys", "show", "alice"]), v(&["keys", "secret", "alice"])] {
+            assert!(mainnet_policy(&args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn an_rpc_url_without_a_scheme_is_hidden_too() {
+        let args = v(&["network", "info", "--rpc-url", "rpc.example.org/KEY123"]);
+        assert_eq!(redact_args(&args)[3], "…");
+        assert_eq!(redact_output(&args, "invalid URL rpc.example.org/KEY123"), "invalid URL …");
+    }
+
+    #[test]
+    fn a_redacted_url_keeps_only_the_scheme_and_the_host() {
+        assert_eq!(redact_url("https://rpc.example.org/v1/KEY123"), "https://rpc.example.org/…");
+        assert_eq!(redact_url("https://user:pw@rpc.example.org:8000/?key=KEY123"), "https://rpc.example.org:8000/…");
+        assert_eq!(redact_url("https://rpc.example.org?key=KEY123"), "https://rpc.example.org/…");
+        assert_eq!(redact_url("https://mainnet.sorobanrpc.com/"), "https://mainnet.sorobanrpc.com");
+        assert_eq!(redact_url("KEY123"), "…");
+        let text = redact_urls("error sending request for url (https://h.example/KEY123): refused \"http://a:KEY123@b\" end");
+        assert!(!text.contains("KEY123"), "{text}");
+        assert!(text.contains("https://h.example/…") && text.ends_with(" end"), "{text}");
     }
 
     // ---- the gate is in run_stellar, and run_stellar is the only spawn ------
@@ -626,7 +725,7 @@ mod tests {
         assert!(function.contains(spawn), "the spawn must be inside run_stellar");
         let gate = function.find("mainnet_policy(args)").expect("run_stellar must call the gate");
         assert!(gate < function.find(spawn).unwrap(), "the gate must run before the process is started");
-        assert!(function.contains("env_to_scrub(args)"), "run_stellar must scrub the environment");
+        assert!(function.contains("env_to_scrub()"), "run_stellar must scrub the environment");
     }
 
     /// Horizon is the one other network the tool reaches by itself; every URL

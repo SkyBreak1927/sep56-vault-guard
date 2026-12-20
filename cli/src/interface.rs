@@ -264,16 +264,18 @@ pub struct Probe {
 /// Longest stretch of a failed probe's error kept in the warning.
 const PROBE_ERROR_LIMIT: usize = 300;
 
-/// Reads the target's spec from testnet once and derives both the interface
+/// Reads the target's spec once and derives both the interface
 /// assessment and the `approve`/`allowance` names from it. Read-only.
 pub async fn probe(vault: &str) -> Probe {
-    let args: Vec<String> = [
-        "contract", "info", "interface", "--contract-id", vault, "--network", "testnet", "--output",
-        "json", "--quiet",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    probe_on(vault, &crate::net::testnet_flags()).await
+}
+
+/// [`probe`] on the network named by `network` (its CLI flags).
+pub async fn probe_on(vault: &str, network: &[String]) -> Probe {
+    let mut args: Vec<String> =
+        ["contract", "info", "interface", "--contract-id", vault].iter().map(|s| s.to_string()).collect();
+    args.extend_from_slice(network);
+    args.extend(["--output", "json", "--quiet"].map(str::to_string));
     match run_stellar(&args).await {
         Ok(stdout) => Probe { assessment: assess(&stdout), token_args: token_arg_names(&stdout) },
         Err(e) => {

@@ -90,6 +90,13 @@ terbaca, `contract info hash`). Saldo token Blind tidak dibaca ulang;
      lama "The victim still received a proportional share of the vault";
    - web belum menampilkan `reason`, `mode`, `spec`, `runs_on` per baris, dan
      ekspor JSON web belum memuat field baru.
+4. **Celah keamanan di `main` dan v0.5.0 (belum diperbaiki di sana).**
+   Perintah `--network testnet` bisa dibelokkan ke jaringan lain, termasuk
+   Mainnet, lewat `STELLAR_RPC_URL` + `STELLAR_NETWORK_PASSPHRASE`, atau lewat
+   entri jaringan lokal bernama `testnet` (TERBUKTI). Perbaikan ada di
+   `dev-sow2` sejak PR 2 D1 (branch `sow2/mainnet-network`); lihat
+   `changelog.md` 20 Des 2026. Binary rilis v0.5.0 tetap memiliki celah itu
+   sampai ada rilis baru, yang butuh perintah Pandebu.
 
 ## 7. Selisih antara `commitments.md` dan repo
 

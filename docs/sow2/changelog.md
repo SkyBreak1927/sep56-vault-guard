@@ -4,6 +4,43 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-20 — Mainnet network and preflight, PR 2 of 8 (Deliverable 1)
+
+Branch `sow2/mainnet-network`. **No check runs on Mainnet yet:** a Mainnet run
+ends after preflight with exit code 2.
+
+### Security fix: a Testnet command could be sent to another network
+
+**Affected:** `main`, release v0.5.0 and `dev-sow2` before this change. The fix
+is on `dev-sow2` only.
+
+The tool passes `--network testnet`, but Stellar CLI 28.0.0 lets two other
+inputs replace that network. Either could make a `deploy` or `invoke` signed by
+a local test identity go to another network, including Mainnet, if the account
+exists and is funded there. There is no record that this happened.
+
+| Cause | What was done | Status |
+|---|---|---|
+| `STELLAR_RPC_URL` together with `STELLAR_NETWORK_PASSPHRASE` override the flag | The 11 variables of `SCRUBBED_ENV` are now removed from **every** `stellar` process, not only from Mainnet ones | TERBUKTI (old binary followed the variables to a dead localhost URL; new binary ignored them; process tests) |
+| A local network entry named `testnet` replaces the built-in one | Testnet preflight asks `network info` first; a passphrase that is not Testnet's gives `network_mismatch`, exit 2, before any check | TERBUKTI (process test) |
+
+Behaviour change: `STELLAR_RPC_URL` can no longer point a Testnet run at a
+private Testnet RPC. A local `testnet` network entry with the Testnet
+passphrase still does. Each Testnet run makes one more read (`network info`).
+
+### Mainnet network and preflight
+
+| Item | What was done | Status |
+|---|---|---|
+| Flags | `--network testnet\|mainnet` (default `testnet`), `--rpc-url` or `AEGIS_MAINNET_RPC_URL` (no built-in endpoint), `--network-passphrase` (only the Mainnet one is accepted), `--source-address G…`, `--command-log <file>` | TERBUKTI |
+| Preflight | RPC URL, source address shape, `stellar` version, not a local identity, endpoint passphrase, one `decimals` simulation on the native asset contract with `--send=no`, contract check, interface probe | TERBUKTI (unit and process tests) |
+| New codes | `mainnet_rpc_missing`, `network_mismatch`, `mainnet_address_refused`, `mainnet_simulation_failed`, `mainnet_checks_not_available`, `command_log_unwritable` | TERBUKTI |
+| Command log | One JSON line per `stellar` command: arguments, gate verdict, names of removed variables. RPC URLs are cut to scheme and host | TERBUKTI |
+| Gate | `keys ls` without options added to the allow-list | TERBUKTI |
+| Real Mainnet run | Native asset contract: `vault_not_a_contract` (Stellar Asset Contract). `CDXELK3C…O4IF`: `unsupported_interface`. Each log has one `invoke`, with `--send=no`, from a random public key; Horizon answered 404 for that account and its transactions before and after | TERBUKTI |
+| Deviations from the design | Section 10 of `design-mainnet-readonly.md` | |
+| Mainnet run that reaches `mainnet_checks_not_available` | No SEP-56 vault on Mainnet is known | BELUM (unit test only) |
+
 ## 2026-11-17 — Read-only gate for Mainnet, PR 1 of 8 (Deliverable 1)
 
 Branch `sow2/mainnet-policy`. Design: `docs/sow2/design-mainnet-readonly.md`

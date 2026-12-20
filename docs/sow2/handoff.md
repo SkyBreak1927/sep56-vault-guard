@@ -1,89 +1,149 @@
-# Handoff SOW 2: keadaan per 16 November 2026
+# Handoff SOW 2: keadaan per 20 Desember 2026
 
-Ringkasan singkat untuk melanjutkan pekerjaan. Setiap klaim ditandai
-**TERBUKTI** (dijalankan atau dibaca langsung) atau **BELUM**. Rincian ada di
-`docs/sow2/changelog.md` dan `docs/sow2/design-*.md`.
+Ringkasan untuk melanjutkan pekerjaan. Acuan janji: `docs/sow2/commitments.md`.
+Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
+**BELUM**. Rincian ada di `changelog.md` dan `design-*.md` di folder ini.
 
-## 1. Keadaan git (TERBUKTI, dibaca 16 Nov 2026)
+## 1. Keadaan git (TERBUKTI, dibaca 20 Des 2026 setelah `git fetch --all --prune`)
 
 | Branch | SHA | Catatan |
 |---|---|---|
-| `main` | `b843f86` | Tidak berubah selama SOW 2. Dikunci ruleset `kunci-main`: tidak bisa dihapus, tidak bisa force-push, perubahan wajib lewat PR (0 approval). |
-| `dev-sow2` | `c77baddb` | Berisi PR #56–#59. Belum di-merge ke `main`; itu butuh persetujuan Anda. |
+| `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
+| `dev-sow2` | `60d924f` | Sebelum PR kickoff ini. Berisi PR #56–#67. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-## 2. PR yang sudah masuk ke `dev-sow2` (semuanya squash)
+Tidak ada branch `sow2/*` lain (lokal atau remote), stash, atau PR terbuka
+sebelum kickoff. Branch lokal lama yang punya commit di luar remote:
+`backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
+keduanya dari sebelum SOW 2 dan dibiarkan.
+
+## 2. PR yang sudah masuk ke `dev-sow2` (semuanya squash) (TERBUKTI)
 
 | PR | Commit | Satu baris |
 |---|---|---|
-| #56 | `3f8c7d2` | Hasil uji kelayakan (`docs/sow2/feasibility.md`): simulasi `--send=no` dengan alamat G tanpa secret key bisa jalan, dan WASM Mainnet bisa dibaca lalu di-deploy ke Testnet dengan hash yang sama. |
-| #57 | `359ab50` | Probe antarmuka di awal run: kontrak tanpa antarmuka SEP-56 berhenti sebagai `unsupported_interface` (exit 2), tanpa `invoke`; ditambah field `raw_error`. |
-| #58 | `2dc02d3` | `approve`/`allowance` dipanggil dengan nama parameter dari spec kontrak (Stellar CLI v28 tidak mendukung argumen posisional); fixture baru SEP-41 Names Vault. |
-| #59 | `c77badd` | `reason {code, message}` di baris non-PASS, `mode`, `spec` dan `runs_on` di setiap baris, kolom baru di Markdown, `reason` di status file, teks docs `output.ts`. |
+| #56 | `3f8c7d2` | Hasil uji kelayakan simulasi `--send=no` dan salinan WASM (`feasibility.md`). |
+| #57 | `359ab50` | Antarmuka tidak didukung dideteksi di awal run (`unsupported_interface`, exit 2); field `raw_error`. |
+| #58 | `2dc02d3` | `approve`/`allowance` memakai nama parameter dari spec kontrak; fixture SEP-41 Names Vault. |
+| #59 | `c77badd` | `reason {code, message}`, `mode`, `spec`, `runs_on` per baris (JSON); kolom baru di Markdown. |
+| #60 | `2f07b61` | Handoff 16 November. |
+| #61 | `0029c43` | Desain vault token kustom. |
+| #62 | `083a732` | Saldo token kurang jadi `insufficient_token_balance`; script regresi. |
+| #63 | `2533410` | Dokumentasi parameter constructor untuk pemeriksaan keamanan. |
+| #64 | `2657d97` | Wording pass teks laporan CLI. |
+| #65 | `9a10671` | Wording pass teks laporan web. |
+| #66 | `7de0ecb` | Desain mode baca-saja Mainnet (`design-mainnet-readonly.md`). |
+| #67 | `60d924f` | D1 PR 1 dari 8: gerbang baca-saja di `run_stellar` dan tesnya. Belum ada flag Mainnet. |
 
-Tes pada `dev-sow2`: 104 tes Rust lulus (`cargo test -p sep56-vault-guard`),
-96 tes web lulus. Regresi terakhir: 9 fixture Testnet (8 lama + SEP-41 Names)
-identik dengan build sebelumnya; hanya empat field baru yang bertambah.
+## 3. Tes (TERBUKTI, dijalankan 20 Des 2026 pada `60d924f`)
 
-## 3. Yang BELUM terbukti
-
-- **Tampilan `/docs/output` di browser belum dicek.** Lint, tes, dan build
-  lulus, tetapi halaman yang dirender belum dilihat.
-- **`behavior_mismatch` dan `interface_missing` baru terbukti lewat unit test.**
-  Tidak ada fixture yang menghasilkan keduanya.
-- **Server meneruskan `unsupported_interface` sebagai status error / HTTP 502.**
-  `server/index.js` mengubah objek non-array menjadi `status: 'error'`
-  dengan isi `problem` + `fix`. Web menampilkannya sebagai pesan run, jadi
-  terbaca, tetapi ini hasil, bukan kegagalan server. Perlu dirapikan sebelum
-  `dev-sow2` masuk ke `main`. `server/` dan `render.yaml` tidak disentuh
-  sampai nilai dashboard Render dikirim.
-- **Uji end-to-end dengan server lokal belum dilakukan** (POST `/api/check`,
-  polling, antrean, `/health`). Perilaku server dan web hanya dibaca dari kode.
-- **Web live di `main` belum diuji dengan keluaran CLI baru.** Field baru
-  hanya tambahan, jadi seharusnya tidak merusak; ini belum dijalankan.
-
-## 4. Saldo token Blind (Testnet, dibaca 16 Nov 2026)
-
-| Akun | Saldo token Blind |
+| Perintah | Hasil |
 |---|---|
-| `bob` | 0 |
-| `erin` | 0 |
-| `grace` | 110.214.379 |
+| `cargo test -p sep56-vault-guard` | 149 lulus, 0 gagal |
+| `npm test` (web) | 103 lulus, 7 file |
+| `npm run lint` (web) | 0 error, 3 warning (`Integrate.tsx`, `vaultSphere.ts`, `AuthPage.tsx`) |
 
-Satu run Blind Vault memakai seluruh saldo `bob` (5.000.000) dan `erin`
-(10.000.000), dan sekitar 50.000.000 dari `grace` (donation_attack butuh
-sedikitnya 100.000.001 di awal run). Tanpa isi ulang, `access_control_probing`
-berakhir INCONCLUSIVE dan exit code bergeser.
+Tidak dijalankan untuk handoff ini: `npm run build`, `cargo clippy`, regresi 9
+fixture. Regresi terakhir tercatat pada #67: 9 fixture identik dengan build
+`7de0ecb` (`changelog.md`).
 
-**Isi ulang masih manual**, dari `alice` (admin mint token Blind):
+Kesembilan fixture regresi masih ada di Testnet pada 20 Des 2026 (hash WASM
+terbaca, `contract info hash`). Saldo token Blind tidak dibaca ulang;
+`scripts/regress-testnet.sh` mengisinya sendiri dari `alice`.
 
-```bash
-stellar contract invoke --id CCNIPWVKCN225GVSFC77LBI6Y4TZLQRR3LUTS7JLGBXED3Y2PMDI6SSG \
-  --source-account alice --network testnet -- mint --to <ALAMAT_G_AKUN> --amount <JUMLAH>
-```
+## 4. Yang BELUM terbukti
 
-Alamat akun dari `stellar keys address <nama>`. Untuk dua run Blind, yang
-dipakai sebelumnya: `bob` +10.000.000, `erin` +20.000.000, `grace` +100.000.000.
+- Belum ada satu pun run dengan mode Mainnet. Gerbang #67 hanya dibuktikan
+  lewat unit test.
+- Simulasi fungsi vault SEP-56 di Mainnet, dan salinan Testnet dari WASM vault
+  Mainnet yang punya argumen constructor.
+- Vault SEP-56 di Mainnet belum ditemukan (keputusan D10 masih terbuka).
+- `behavior_mismatch` dan `interface_missing` hanya lewat unit test.
+- Uji end-to-end server lokal (POST `/api/check`, polling, antrean, `/health`).
+- Web live di `main` dengan keluaran CLI baru.
+- Tampilan `/docs/output` di browser.
+- Hasil checker untuk constructor yang butuh argumen tambahan.
+- Aturan lama native XLM untuk saldo kurang belum pernah cocok di run nyata.
+- `.claude/launch.json` masih menunjuk `web/serve.ps1` yang tidak ada
+  (TERBUKTI, dibaca); pakai `npm run dev` di `web/`.
 
-## 5. Sisa D2
+## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
-- **Dokumentasi parameter constructor** yang dibutuhkan pemeriksaan keamanan
-  (`name`, `symbol`, `asset`, `decimals_offset`), dan `query_asset`.
-- **Vault token kustom**, termasuk perbaikan saldo token kurang yang muncul
-  sebagai `unclassified_error` dan bukan `insufficient_token_balance` (teks
-  error yang tertangkap hanya satu baris `Error(Contract, #100)` tanpa event
-  log; penyebab ini dugaan dari kode, BELUM dilacak).
-- **Wording pass**: judul "Remediation needed" dan teks badge PASS. Sengaja
-  dikerjakan terpisah dari perubahan skema; mengubahnya mengubah judul laporan
-  untuk vault yang sudah didukung, jadi contoh di `docs/sample-reports/` harus
-  dibuat ulang.
+| PR | Isi |
+|---|---|
+| 2 | `--network mainnet`, `--rpc-url` / `AEGIS_MAINNET_RPC_URL`, preflight Mainnet, `--command-log`. Kode pertama yang bisa memanggil Mainnet. |
+| 3 | Ringkasan vault: `## Vault summary` dan `--summary-file`. |
+| 4 | `--read-only` (juga di Testnet), simulasi pemeriksaan 2–5, `missing_input`, `insufficient_shares`, teks `Mode:` / `Scope:` Mainnet. |
+| 5 | F1 + F2: argumen constructor yang hilang atau salah tipe dilaporkan dengan teks CLI. |
+| 6 | F4: constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan. |
+| 7 | 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |
+| 8 | Script regresi, docs, contoh laporan, matriks cakupan, bukti Mainnet. |
 
-## 6. Catatan lain
+## 6. Sebelum `dev-sow2` masuk `main`
 
-- **`.claude/launch.json` menunjuk `web/serve.ps1` yang tidak ada**
-  (TERBUKTI: `preview_start` gagal dengan "parameter -File does not exist").
-  Pratinjau web lewat entri itu tidak bisa jalan; pakai `npm run dev` di `web/`.
-  File itu belum diubah.
-- Fixture dan hasil yang diharapkan ada di tabel skenario `CLAUDE.md`.
-  Celengan dan StellarBin dipakai untuk uji `unsupported_interface`; run ke
-  keduanya aman karena berhenti di probe baca-saja.
-- Semua pekerjaan Testnet saja. Tidak ada tag atau rilis dari SOW 2.
+1. Server meneruskan `unsupported_interface` sebagai status error / HTTP 502
+   (TERBUKTI, dibaca di `server/index.js`). Ini hasil pemeriksaan, bukan
+   kegagalan server. `server/` dan `render.yaml` tidak diubah sampai Pandebu
+   mengirim nilai dashboard Render.
+2. Uji end-to-end server lokal belum dilakukan (BELUM).
+3. Sisa web (`design-wording.md` bagian 7; TERBUKTI, dicatat saat #65):
+   - banner "All 11 checks passed" tanpa baris Scope;
+   - `findings.ts` masih memakai "stroops" (salah untuk token kustom) dan teks
+     lama "The victim still received a proportional share of the vault";
+   - web belum menampilkan `reason`, `mode`, `spec`, `runs_on` per baris, dan
+     ekspor JSON web belum memuat field baru.
+
+## 7. Selisih antara `commitments.md` dan repo
+
+1. **`reason` tidak ada di Markdown.** D2 menulis "JSON and Markdown" dan
+   berstatus selesai. Tabel Markdown CLI punya `Mode`, `Spec`, `Runs on`, tanpa
+   `reason`; ekspor Markdown web juga tidak (TERBUKTI, dibaca di `markdown.rs`,
+   `report.ts`, dan contoh laporan).
+2. **Passphrase Mainnet.** Komitmen: RPC URL dan passphrase adalah setelan.
+   Desain: passphrase ditetapkan di kode, hanya RPC URL yang bisa diatur.
+3. **`max_*`.** Komitmen: dibaca. Desain: tidak ada baris sendiri; hanya
+   `max_deposit` di ringkasan, sisanya di dalam simulasi yang butuh
+   `--depositor` / `--holder`.
+4. **"Sama dengan v0.5.0".** SEP-41 Names Vault sengaja berbeda (v0.5.0:
+   INCONCLUSIVE, sekarang PASS).
+5. **"6 reference vaults" tidak didefinisikan** di repo (bagian 9).
+6. **Tenggat 30 hari.** Tanggal mulai tidak tercatat di repo. Pekerjaan SOW 2
+   pertama bertanggal 16 November 2026, 34 hari sebelum handoff ini.
+
+## 8. Janji yang belum punya rencana
+
+| Item | Keadaan |
+|---|---|
+| Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Desain 7.3 hanya menyebut perbandingan pada 9 fixture; belum ada PR, format hasil, atau daftar enam vault. |
+| Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Belum ada desain. Kode sekarang punya timeout job dan rate limit per IP; perilaku terhadap error RPC belum diuji (BELUM). |
+| Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
+| Web UI: opsi Mainnet, pemberitahuan baca-saja, ringkasan vault | Ditunda setelah CLI (D11); belum ada desain. |
+| Matriks cakupan publik | Desain menaruhnya di `docs/sow2/`; bentuk publiknya belum ditentukan. |
+| Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
+| SECURITY.md (PR 8 hanya menyebut README dan docs lain), video demo, Completion Report | Belum direncanakan. |
+
+## 9. "6 reference vaults"
+
+Frasa itu hanya ada di `commitments.md`. Daftar keenamnya **BELUM** ditetapkan.
+Kandidat terdekat: `web/src/docs/pages/conformance.ts` menyebut "six project
+test vaults that predate the Positive Control Vault", yaitu:
+
+1. Reference Vault
+2. Demo Vault
+3. Vault A
+4. Vault B
+5. Hardened Vault
+6. Blind Vault
+
+Kalimat itu tidak menyebut namanya satu per satu; daftar di atas disimpulkan
+dengan menyisihkan Positive Control dan dua fixture yang dibuat sesudahnya
+(Reverting Max, SEP-41 Names). Fixture regresi ada 9: enam itu ditambah tiga
+tersebut. Daftar vault contoh
+di web juga berjumlah enam, tetapi isinya lain (Positive Control masuk,
+Reference tidak). Perlu keputusan Pandebu.
+
+## 10. Catatan lain
+
+- Fixture dan hasil yang diharapkan ada di tabel skenario `CLAUDE.md`. Celengan
+  dan StellarBin dipakai untuk uji `unsupported_interface`; run ke keduanya
+  berhenti di probe baca-saja.
+- Semua pekerjaan Testnet saja, kecuali panggilan baca ke Mainnet yang
+  diizinkan per tugas. Tidak ada tag atau rilis dari SOW 2.

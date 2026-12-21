@@ -395,13 +395,19 @@ pub fn resolve_rpc_url(flag: Option<String>, variable: Option<String>) -> Option
 pub struct MainnetOutcome {
     pub warnings: Vec<String>,
     pub error: PreflightError,
+    /// Read only when preflight passed (`mainnet_checks_not_available`).
+    pub summary: Option<crate::summary::VaultSummary>,
 }
 
 /// The Mainnet preflight: reads and one simulation, nothing signed or sent.
+/// When it passes, the vault summary is read the same way.
 pub async fn run_mainnet(vault: &str, settings: &MainnetSettings) -> MainnetOutcome {
     let mut warnings = Vec::new();
+    let mut summary = None;
     let mut error = match mainnet_steps(vault, settings, &mut warnings).await {
-        Ok(()) => PreflightError::new(
+        Ok(ctx) => {
+            summary = Some(crate::summary::read_summary(vault, &ctx).await);
+            PreflightError::new(
             MAINNET_CHECKS_NOT_AVAILABLE,
             format!(
                 "preflight passed for {vault} on Mainnet. This version runs no checks on \
@@ -410,18 +416,20 @@ pub async fn run_mainnet(vault: &str, settings: &MainnetSettings) -> MainnetOutc
             "Run the checks on a Testnet deployment of the vault (--network testnet, the \
              default)."
                 .to_string(),
-        ),
+            )
+        }
         Err(error) => error,
     };
     error.mode = labels::MODE_MAINNET_READ_ONLY;
-    MainnetOutcome { warnings, error }
+    MainnetOutcome { warnings, error, summary }
 }
 
+/// The preflight steps; on success, where and from whom later reads go.
 async fn mainnet_steps(
     vault: &str,
     settings: &MainnetSettings,
     warnings: &mut Vec<String>,
-) -> Result<(), PreflightError> {
+) -> Result<crate::summary::ReadContext, PreflightError> {
     // What was given, before any process is started.
     let Some(rpc_url) = settings.rpc_url.as_deref() else {
         return Err(PreflightError::new(
@@ -462,15 +470,15 @@ async fn mainnet_steps(
     contract_hash_read(vault, &network, "Mainnet").await?;
 
     match interface::probe_on(vault, &network).await.assessment {
-        Assessment::Complete => Ok(()),
+        Assessment::Complete => {}
         Assessment::Incomplete { missing, mismatched } => {
-            Err(PreflightError::unsupported_interface(vault, missing, mismatched))
+            return Err(PreflightError::unsupported_interface(vault, missing, mismatched));
         }
         Assessment::Unreadable(reason) => {
             warnings.push(format!("the interface of {vault} could not be read ({reason})"));
-            Ok(())
         }
     }
+    Ok(crate::summary::ReadContext { network_name: "mainnet", network_flags: network, source: source.to_string() })
 }
 
 fn address_refused(why: &str) -> PreflightError {

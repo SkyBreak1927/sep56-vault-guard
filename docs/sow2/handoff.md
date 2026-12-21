@@ -9,10 +9,10 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `1e93266` | Sebelum PR `sow2/md-reason`. Berisi PR #56–#73. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `2bd8fe5` | Sebelum PR `sow2/vault-summary`. Berisi PR #56–#74. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Tidak ada branch `sow2/*` lain di remote dan tidak ada PR terbuka sebelum PR
-`sow2/md-reason`. Branch lokal lama yang punya commit di luar remote:
+`sow2/vault-summary`. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -37,18 +37,19 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #71 | `2848af0` | D1 PR 2 dari 8: `--network mainnet` dengan preflight baca-saja, `--command-log`, dan perbaikan celah pembelokan Testnet (bagian 6 butir 4). |
 | #72 | `15b8ffd` | Handoff dan `CLAUDE.md` setelah #71. |
 | #73 | `1e93266` | Perbaikan handoff dan jadwal SOW 2 (bagian 11). |
-| `sow2/md-reason` | — | D2: bagian `## Reasons` di laporan Markdown CLI (kode, pesan, `raw_error` di blok terpisah). |
+| #74 | `2bd8fe5` | D2: bagian `## Reasons` di laporan Markdown CLI (kode, pesan, `raw_error` di blok terpisah). |
+| `sow2/vault-summary` | — | D1 PR 3 dari 8: ringkasan vault (`## Vault summary`, `--summary-file`, blok teks). |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
-| `cargo test -p sep56-vault-guard` | 175 lulus, 0 gagal (168 unit, 7 tes proses di `cli/tests/mainnet_cli.rs`) | 21 Des 2026, branch `sow2/md-reason` |
-| `cargo clippy` | 1 warning, di kode tes lama (`markdown.rs`) | 21 Des 2026, branch `sow2/md-reason` |
-| `npm test` (web) | 103 lulus, 7 file | 21 Des 2026, branch `sow2/md-reason` |
-| `npm run lint` (web) | 0 error, 3 warning (`Integrate.tsx`, `vaultSphere.ts`, `AuthPage.tsx`) | 21 Des 2026, branch `sow2/md-reason` |
-| Regresi 9 fixture (JSON) | Kesembilannya identik dengan build `1e93266`; jumlah dan exit code sesuai `CLAUDE.md` | 21 Des 2026, branch `sow2/md-reason` |
-| Pasangan Markdown 9 fixture | Hanya bertambah bagian `## Reasons` (lihat `changelog.md` 21 Des) | 21 Des 2026, branch `sow2/md-reason` |
+| `cargo test -p sep56-vault-guard` | 187 lulus, 0 gagal (180 unit, 7 tes proses di `cli/tests/mainnet_cli.rs`) | 21 Des 2026, branch `sow2/vault-summary` |
+| `cargo clippy` | 1 warning, di kode tes lama (`markdown.rs`) | 21 Des 2026, branch `sow2/vault-summary` |
+| `npm test` (web) | 103 lulus, 7 file | 21 Des 2026, branch `sow2/vault-summary` |
+| `npm run lint` (web) | 0 error, 3 warning (`Integrate.tsx`, `vaultSphere.ts`, `AuthPage.tsx`) | 21 Des 2026, branch `sow2/vault-summary` |
+| Regresi 9 fixture (JSON) | Kesembilannya identik dengan build `2bd8fe5`; jumlah dan exit code sesuai `CLAUDE.md`. Vault B berbeda sekali karena run "before" memberi `redeem` INCONCLUSIVE; pasangan segar identik | 21 Des 2026, branch `sow2/vault-summary` |
+| Pasangan Markdown 9 fixture (#74) | Hanya bertambah bagian `## Reasons` (lihat `changelog.md` 21 Des) | 21 Des 2026, branch `sow2/md-reason` |
 
 Tes proses butuh Stellar CLI di PATH. Tes itu memakai RPC palsu di localhost
 dan config sementara, tetapi tidak dijalankan di CI: `release.yml` hanya
@@ -65,8 +66,8 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 4. Yang BELUM terbukti
 
-- Run Mainnet yang lolos seluruh preflight (`mainnet_checks_not_available`)
-  hanya terbukti lewat unit test. Run nyata (bagian 3) berhenti lebih awal
+- Run Mainnet yang lolos seluruh preflight (`mainnet_checks_not_available`),
+  dan ringkasan vault yang dibaca di Mainnet, hanya terbukti lewat unit test. Run nyata (bagian 3) berhenti lebih awal
   karena targetnya bukan vault SEP-56.
 - Simulasi fungsi vault SEP-56 di Mainnet, dan salinan Testnet dari WASM vault
   Mainnet yang punya argumen constructor.
@@ -77,6 +78,8 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   lain. Sejak PR #71 CLI membuangnya, sehingga RPC Testnet pribadi tidak bisa
   dipilih lewat env lagi.
 - Celah pembelokan Testnet masih ada di `main` dan v0.5.0 (bagian 6 butir 4).
+- Ringkasan vault di status file dan di web UI; field desain lain (name, hash
+  Wasm, `max_deposit`, jumlah fungsi SEP-56) belum ada di ringkasan.
 - `behavior_mismatch` dan `interface_missing` hanya lewat unit test.
 - Uji end-to-end server lokal (POST `/api/check`, polling, antrean, `/health`).
 - Web live di `main` dengan keluaran CLI baru.
@@ -88,13 +91,12 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
-PR 1 (#67) dan PR 2 (#71) sudah masuk `dev-sow2`. Sejak PR 2, run Mainnet
+PR 1 (#67), PR 2 (#71) dan PR 3 (`sow2/vault-summary`) sudah masuk `dev-sow2`. Sejak PR 2, run Mainnet
 selalu berhenti di preflight dengan exit 2, karena belum ada pemeriksaan yang
 berjalan di Mainnet.
 
 | PR | Isi |
 |---|---|
-| 3 | Ringkasan vault: `## Vault summary` dan `--summary-file`. |
 | 4 | `--read-only` (juga di Testnet), simulasi pemeriksaan 2–5, `missing_input`, `insufficient_shares`, teks `Mode:` / `Scope:` Mainnet. |
 | 5 | F1 + F2: argumen constructor yang hilang atau salah tipe dilaporkan dengan teks CLI. |
 | 6 | F4: constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan. |

@@ -7,6 +7,7 @@ mod markdown;
 mod net;
 mod preflight;
 mod status;
+mod summary;
 
 use clap::Parser;
 use serde::Serialize;
@@ -85,6 +86,22 @@ struct Cli {
     /// line each.
     #[arg(long)]
     command_log: Option<std::path::PathBuf>,
+
+    /// Optional file to write the vault summary to, as one JSON object. Written
+    /// only when the summary was read (on Testnet after preflight, before the
+    /// checks; on Mainnet when preflight passed).
+    #[arg(long)]
+    summary_file: Option<std::path::PathBuf>,
+}
+
+/// Writes `--summary-file` when one was given. A write error is a warning: the
+/// summary never changes a result or an exit code.
+fn write_summary_file(path: Option<&std::path::Path>, summary: &summary::VaultSummary) {
+    if let Some(path) = path
+        && let Err(e) = summary::write_file(path, summary)
+    {
+        eprintln!("[WARN] the summary file {} could not be written: {e}", path.display());
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -223,8 +240,22 @@ fn now_ms() -> u64 {
 
 /// Prints a preflight error in the chosen format and ends with exit code 2.
 fn stop_at_preflight(failure: &preflight::PreflightError, output: &OutputFormat, vault: &str) -> ! {
+    stop_with_summary(failure, output, vault, None)
+}
+
+/// [`stop_at_preflight`] with a summary to show first (Mainnet, after a
+/// preflight that passed). The JSON payload stays the error object alone.
+fn stop_with_summary(
+    failure: &preflight::PreflightError,
+    output: &OutputFormat,
+    vault: &str,
+    summary: Option<&summary::VaultSummary>,
+) -> ! {
     match output {
         OutputFormat::Text => {
+            if let Some(summary) = summary {
+                print!("{}", summary::text_block(summary));
+            }
             eprintln!("{}: {}", failure.headline(), failure.problem);
             eprintln!();
             eprintln!("{}", failure.fix);
@@ -238,7 +269,7 @@ fn stop_at_preflight(failure: &preflight::PreflightError, output: &OutputFormat,
         }
         OutputFormat::Markdown => {
             // On stdout, like the JSON payload, so a redirect keeps the report.
-            print!("{}", markdown::preflight_report(vault, env!("CARGO_PKG_VERSION"), failure));
+            print!("{}", markdown::preflight_report(vault, env!("CARGO_PKG_VERSION"), failure, summary));
         }
     }
     std::process::exit(EXIT_PREFLIGHT_FAILED);
@@ -289,7 +320,10 @@ async fn main() {
         for warning in &outcome.warnings {
             eprintln!("[WARN] {warning}");
         }
-        stop_at_preflight(&outcome.error, &cli.output, vault);
+        if let Some(summary) = &outcome.summary {
+            write_summary_file(cli.summary_file.as_deref(), summary);
+        }
+        stop_with_summary(&outcome.error, &cli.output, vault, outcome.summary.as_ref());
     }
 
     // Prerequisites first. A missing `stellar`, a missing identity or an
@@ -316,6 +350,16 @@ async fn main() {
         }
         Err(failure) => stop_at_preflight(&failure, &cli.output, vault),
     };
+
+    // The summary is read before any check, so it shows the vault as it was
+    // before the conformance checks change it. Simulated reads only.
+    let read_context = summary::ReadContext {
+        network_name: "testnet",
+        network_flags: net::testnet_flags(),
+        source: SOURCE_ACCOUNT.to_string(),
+    };
+    let vault_summary = summary::read_summary(vault, &read_context).await;
+    write_summary_file(cli.summary_file.as_deref(), &vault_summary);
 
     let started_ms = now_ms();
     let status_reporter = StatusReporter::new(cli.status_file.clone(), vault).await;
@@ -427,6 +471,7 @@ async fn main() {
 
     match cli.output {
         OutputFormat::Text => {
+            print!("{}", summary::text_block(&vault_summary));
             for result in &results {
                 println!(
                     "[{}] {} - {}",
@@ -448,6 +493,7 @@ async fn main() {
                 cli_version: env!("CARGO_PKG_VERSION"),
                 started_ms,
                 completed_ms,
+                summary: Some(&vault_summary),
             };
             print!("{}", markdown::run_report(&info, &results));
         }

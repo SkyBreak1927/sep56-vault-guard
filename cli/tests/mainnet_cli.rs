@@ -210,6 +210,19 @@ fn mainnet_only_options_are_refused_on_testnet() {
 }
 
 #[test]
+fn depositor_and_holder_need_the_read_only_mode_and_a_public_key() {
+    let home = Home::new("read-only-options");
+    for args in [["--depositor", SOURCE], ["--holder", SOURCE]] {
+        let output = home.run(&args, &[]);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("for --read-only or --network mainnet only"), "{args:?}");
+    }
+    let output = home.run(&["--read-only", "--holder", "alice"], &[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--holder takes a public key"));
+}
+
+#[test]
 fn a_source_address_of_a_local_identity_exits_2_with_no_rpc_request() {
     let home = Home::new("local-source");
     let rpc = FakeRpc::start(MAINNET);

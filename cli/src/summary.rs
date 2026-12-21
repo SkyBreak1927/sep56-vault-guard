@@ -19,6 +19,8 @@ use crate::rpc::{run_stellar, CommandKind, RpcError};
 pub struct ReadContext {
     /// `testnet` or `mainnet`.
     pub network_name: &'static str,
+    /// The run mode (`testnet`, `testnet_read_only`, `mainnet_read_only`).
+    pub mode: &'static str,
     /// `--network testnet`, or the Mainnet RPC URL and passphrase.
     pub network_flags: Vec<String>,
     /// A Testnet identity name, or a Mainnet public key that is not one.
@@ -39,6 +41,8 @@ pub struct Amount {
 pub struct VaultSummary {
     pub vault: String,
     pub network: &'static str,
+    /// The run mode, as on every JSON row.
+    pub mode: &'static str,
     /// `query_asset` on the vault.
     pub underlying_asset: Option<String>,
     /// `symbol` on the underlying asset.
@@ -196,6 +200,7 @@ pub async fn read_summary(vault: &str, ctx: &ReadContext) -> VaultSummary {
     VaultSummary {
         vault: vault.to_string(),
         network: ctx.network_name,
+        mode: ctx.mode,
         underlying_asset,
         asset_symbol,
         asset_decimals,
@@ -258,12 +263,13 @@ mod tests {
     const SOURCE: &str = "GBVI2LKJ6MP2QAHQGCTIHLZSHUSFZ27JFRXOKCJ7OCJOKN3OGLX6AUW7";
 
     fn testnet() -> ReadContext {
-        ReadContext { network_name: "testnet", network_flags: crate::net::testnet_flags(), source: "alice".to_string() }
+        ReadContext { network_name: "testnet", mode: "testnet", network_flags: crate::net::testnet_flags(), source: "alice".to_string() }
     }
 
     fn mainnet() -> ReadContext {
         ReadContext {
             network_name: "mainnet",
+            mode: "mainnet_read_only",
             network_flags: crate::net::mainnet_flags("https://rpc.example.org"),
             source: SOURCE.to_string(),
         }
@@ -339,6 +345,7 @@ mod tests {
         testing::take_calls();
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["network"], "testnet");
+        assert_eq!(json["mode"], "testnet");
         assert_eq!(json["total_assets"]["raw"], "40031000");
         assert_eq!(json["share_price"]["formatted"], "1.0000000");
         assert_eq!(json["unavailable"], serde_json::json!({}));

@@ -2,10 +2,59 @@ use serde_json::Value;
 
 use crate::interface::{TokenArgNames, TokenArgs};
 use crate::rpc::{
-    deploy_contract, diagnose_deploy, diagnose_info_hash, diagnose_invoke,
-    fetch_current_ledger_sequence, fetch_wasm_hash, invoke_contract, Diagnosis, ErrorClass,
-    RetryNote,
+    deploy_contract, diagnose_deploy, diagnose_info_hash, diagnose_invoke, diagnose_simulation,
+    fetch_current_ledger_sequence, fetch_wasm_hash, invoke_contract, simulate_contract, Diagnosis,
+    ErrorClass, RetryNote, RpcError,
 };
+
+/// Who makes a call to a contract, and how.
+#[derive(Clone, Copy)]
+pub enum Caller<'a> {
+    /// A Testnet identity; the call goes out as it always has
+    /// ([`invoke_contract`]), and a write is sent as a transaction.
+    Send(&'a str),
+    /// A simulation with `--send=no` ([`simulate_contract`]) on `network`, from
+    /// `source` (a `G…` public key, or a Testnet identity name). Nothing is
+    /// signed or sent.
+    Simulate { source: &'a str, network: &'a [String] },
+}
+
+impl Caller<'_> {
+    /// The account the call is made as: the identity name or the public key.
+    fn address(&self) -> &str {
+        match self {
+            Caller::Send(account) => account,
+            Caller::Simulate { source, .. } => source,
+        }
+    }
+}
+
+/// One call, sent or simulated as `caller` says.
+async fn call_raw(caller: &Caller<'_>, contract_id: &str, function_name: &str, args: &[String]) -> Result<Value, RpcError> {
+    match caller {
+        Caller::Send(account) => invoke_contract(contract_id, function_name, args, account).await,
+        Caller::Simulate { source, network } => {
+            simulate_contract(contract_id, function_name, args, source, network).await
+        }
+    }
+}
+
+/// The diagnosis of a failed [`call_raw`]; a simulation is repeated as a
+/// simulation on the same network.
+async fn diagnose_call(
+    caller: &Caller<'_>,
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    err: &RpcError,
+) -> Diagnosis {
+    match caller {
+        Caller::Send(account) => diagnose_invoke(contract_id, function_name, args, account, err).await,
+        Caller::Simulate { source, network } => {
+            diagnose_simulation(contract_id, function_name, args, source, network, err).await
+        }
+    }
+}
 
 /// How a single check ended.
 ///
@@ -325,17 +374,30 @@ pub(crate) async fn invoke_checked(
     account: &str,
     na_if_missing: bool,
 ) -> Result<Value, Stop> {
-    match invoke_contract(contract_id, function_name, args, account).await {
+    call_checked(&Caller::Send(account), contract_id, function_name, args, na_if_missing).await
+}
+
+/// [`invoke_checked`] for any [`Caller`]: sent or simulated. For
+/// `Caller::Send` it is exactly `invoke_checked`.
+pub(crate) async fn call_checked(
+    caller: &Caller<'_>,
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    na_if_missing: bool,
+) -> Result<Value, Stop> {
+    let account = caller.address();
+    match call_raw(caller, contract_id, function_name, args).await {
         Ok(value) => Ok(value),
         Err(e) => {
-            let mut diag = diagnose_invoke(contract_id, function_name, args, account, &e).await;
+            let mut diag = diagnose_call(caller, contract_id, function_name, args, &e).await;
             // The CLI's one-line error says only `Error(Contract, #N)`, and a bare
             // number means different things in different contracts. For a call
             // that moves tokens, confirm with the account's real balance.
             let mut shortfall = None;
             if diag.class == ErrorClass::Unclassified {
                 shortfall =
-                    confirm_short_balance(contract_id, function_name, args, account, diag.raw.as_deref()).await;
+                    confirm_short_balance(caller, contract_id, function_name, args, diag.raw.as_deref()).await;
                 if shortfall.is_some() {
                     diag.class = ErrorClass::InsufficientTokenBalance;
                 }
@@ -389,10 +451,10 @@ fn short_by(held: i128, needed: i128) -> Option<Shortfall> {
 /// not one that moves tokens, a read failed, or the balance is enough), and the
 /// failure then keeps its classification.
 async fn confirm_short_balance(
+    caller: &Caller<'_>,
     contract_id: &str,
     function_name: &str,
     args: &[String],
-    account: &str,
     raw: Option<&str>,
 ) -> Option<Shortfall> {
     if !raw?.contains("Error(Contract, #") {
@@ -401,27 +463,33 @@ async fn confirm_short_balance(
     let (from, payer) = probe_plan(function_name, args)?;
     let (asset, needed) = match from {
         NeededFrom::Amount(n) => (contract_id.to_string(), n),
-        NeededFrom::Assets(n) => (query_asset_of(contract_id, account).await?, n),
+        NeededFrom::Assets(n) => (query_asset_of(contract_id, caller).await?, n),
         NeededFrom::Shares(shares) => {
-            let asset = query_asset_of(contract_id, account).await?;
+            let asset = query_asset_of(contract_id, caller).await?;
             let preview = ["--shares".to_string(), shares.to_string()];
-            let value = invoke_contract(contract_id, "preview_mint", &preview, account).await.ok()?;
+            let value = call_raw(caller, contract_id, "preview_mint", &preview).await.ok()?;
             (asset, parse_non_negative_i128(&value)?)
         }
     };
-    // The argument of `balance` is `account` in stellar-tokens and `id` in
-    // SEP-41; the CLI takes named arguments only, so try both.
+    short_by(token_balance(caller, &asset, &payer).await?, needed)
+}
+
+/// `balance(holder)` on a token contract (the underlying asset, or the vault
+/// itself for its shares). The argument is `account` in stellar-tokens and
+/// `id` in SEP-41; the CLI takes named arguments only, so both are tried.
+/// `None` when neither read gives a non-negative number.
+async fn token_balance(caller: &Caller<'_>, token: &str, holder: &str) -> Option<i128> {
     for name in ["--account", "--id"] {
-        let read = [name.to_string(), payer.clone()];
-        if let Ok(value) = invoke_contract(&asset, "balance", &read, account).await {
-            return short_by(parse_non_negative_i128(&value)?, needed);
+        let read = [name.to_string(), holder.to_string()];
+        if let Ok(value) = call_raw(caller, token, "balance", &read).await {
+            return parse_non_negative_i128(&value);
         }
     }
     None
 }
 
-async fn query_asset_of(vault: &str, account: &str) -> Option<String> {
-    let value = invoke_contract(vault, "query_asset", &[], account).await.ok()?;
+async fn query_asset_of(vault: &str, caller: &Caller<'_>) -> Option<String> {
+    let value = call_raw(caller, vault, "query_asset", &[]).await.ok()?;
     value.as_str().map(str::to_string)
 }
 
@@ -492,9 +560,15 @@ async fn ledger_checked() -> Result<u32, Stop> {
 /// This does not yet compare against a specific expected value — it only
 /// validates that the call succeeds and the returned data is sane.
 pub async fn check_total_assets(contract_id: &str, source_account: &str) -> CheckResult {
+    check_total_assets_by(contract_id, &Caller::Send(source_account)).await
+}
+
+/// [`check_total_assets`] for any [`Caller`]. A read, so the read-only mode
+/// runs it unchanged, as a simulation.
+pub async fn check_total_assets_by(contract_id: &str, caller: &Caller<'_>) -> CheckResult {
     let name = "total_assets".to_string();
 
-    match read_total_assets(contract_id, source_account).await {
+    match read_total_assets_by(contract_id, caller).await {
         Ok(amount) => CheckResult::pass(name, format!("total_assets = {amount}")),
         Err(stop) => stop.finish(name, |m| m.to_string()),
     }
@@ -977,6 +1051,278 @@ pub async fn check_redeem(contract_id: &str, source_account: &str) -> CheckResul
         ))
 }
 
+/// `reason_code` when the read-only mode has no address to simulate a check
+/// from (`--depositor` or `--holder` was not given on Mainnet).
+pub const MISSING_INPUT: &str = "missing_input";
+/// `reason_code` when the holder has fewer vault shares than a simulated
+/// `withdraw` or `redeem` needs.
+pub const INSUFFICIENT_SHARES: &str = "insufficient_shares";
+
+/// Where the read-only mode simulates the four write functions, and from whom.
+pub struct SimulationInputs<'a> {
+    /// `--network testnet`, or the Mainnet RPC URL and passphrase.
+    pub network: &'a [String],
+    /// A public address that holds the underlying asset: the source of the
+    /// simulated `deposit` and `mint`. `None` when none was given.
+    pub depositor: Option<&'a str>,
+    /// A public address that holds vault shares: the source of the simulated
+    /// `withdraw` and `redeem`. `None` when none was given.
+    pub holder: Option<&'a str>,
+}
+
+/// The INCONCLUSIVE row of a check that has no address to simulate from.
+fn missing_input(name: String, flag: &str, holds: &str) -> CheckResult {
+    CheckResult::inconclusive(
+        name,
+        MISSING_INPUT,
+        format!(
+            "this check needs a public address that holds {holds}, and none was given. Not a \
+             finding about the vault. Pass {flag} <G…>."
+        ),
+    )
+}
+
+/// The sentence every simulated row ends with.
+const SIMULATED_NOTE: &str = "Simulated with --send=no: nothing was signed or sent, and a \
+    simulation does not check signatures. total_assets and total_supply are not compared, \
+    because a simulation changes nothing.";
+
+/// Read-only `deposit`: simulates `deposit(5_000_000)` from the depositor, as
+/// receiver, from and operator, and checks that the shares it returns equal
+/// `preview_deposit` and that `max_deposit` is not smaller than the amount.
+/// The `total_assets` / `total_supply` changes of [`check_deposit`] are not
+/// checked. Nothing is sent.
+pub async fn check_deposit_simulated(contract_id: &str, inputs: &SimulationInputs<'_>) -> CheckResult {
+    simulate_entry(contract_id, inputs, Entry::Deposit).await
+}
+
+/// Read-only `mint`: as [`check_deposit_simulated`], for `mint(3_000_000)`
+/// shares against `preview_mint` and `max_mint`.
+pub async fn check_mint_simulated(contract_id: &str, inputs: &SimulationInputs<'_>) -> CheckResult {
+    simulate_entry(contract_id, inputs, Entry::Mint).await
+}
+
+/// Read-only `withdraw`: simulates `withdraw(2_000_000)` from the holder, as
+/// receiver, owner and operator, and checks that the shares it would burn
+/// equal `preview_withdraw` and that `max_withdraw` is not smaller. A holder
+/// with fewer shares than that is INCONCLUSIVE `insufficient_shares`.
+pub async fn check_withdraw_simulated(contract_id: &str, inputs: &SimulationInputs<'_>) -> CheckResult {
+    simulate_exit(contract_id, inputs, Exit::Withdraw).await
+}
+
+/// Read-only `redeem`: as [`check_withdraw_simulated`], for `redeem(1_000_000)`
+/// shares against `preview_redeem` and `max_redeem`.
+pub async fn check_redeem_simulated(contract_id: &str, inputs: &SimulationInputs<'_>) -> CheckResult {
+    simulate_exit(contract_id, inputs, Exit::Redeem).await
+}
+
+/// The two calls that bring the underlying asset into the vault.
+#[derive(Clone, Copy)]
+enum Entry {
+    Deposit,
+    Mint,
+}
+
+/// The two calls that take it out.
+#[derive(Clone, Copy)]
+enum Exit {
+    Withdraw,
+    Redeem,
+}
+
+/// What the parts of one simulated check are called. `amount_flag` names the
+/// amount the check passes (`assets` or `shares`); the result is in the other
+/// unit.
+struct Plan {
+    function: &'static str,
+    preview: &'static str,
+    max: &'static str,
+    max_arg: &'static str,
+    amount_flag: &'static str,
+    amount: i128,
+    amount_unit: &'static str,
+    result_unit: &'static str,
+    account_flags: [&'static str; 3],
+}
+
+impl Entry {
+    fn plan(self) -> Plan {
+        match self {
+            // The same amounts as the Testnet checks.
+            Entry::Deposit => Plan {
+                function: "deposit",
+                preview: "preview_deposit",
+                max: "max_deposit",
+                max_arg: "receiver",
+                amount_flag: "assets",
+                amount: 5_000_000,
+                amount_unit: "assets",
+                result_unit: "shares",
+                account_flags: ["--receiver", "--from", "--operator"],
+            },
+            Entry::Mint => Plan {
+                function: "mint",
+                preview: "preview_mint",
+                max: "max_mint",
+                max_arg: "receiver",
+                amount_flag: "shares",
+                amount: 3_000_000,
+                amount_unit: "shares",
+                result_unit: "assets",
+                account_flags: ["--receiver", "--from", "--operator"],
+            },
+        }
+    }
+}
+
+impl Exit {
+    fn plan(self) -> Plan {
+        match self {
+            Exit::Withdraw => Plan {
+                function: "withdraw",
+                preview: "preview_withdraw",
+                max: "max_withdraw",
+                max_arg: "owner",
+                amount_flag: "assets",
+                amount: 2_000_000,
+                amount_unit: "assets",
+                result_unit: "shares",
+                account_flags: ["--receiver", "--owner", "--operator"],
+            },
+            Exit::Redeem => Plan {
+                function: "redeem",
+                preview: "preview_redeem",
+                max: "max_redeem",
+                max_arg: "owner",
+                amount_flag: "shares",
+                amount: 1_000_000,
+                amount_unit: "shares",
+                result_unit: "assets",
+                account_flags: ["--receiver", "--owner", "--operator"],
+            },
+        }
+    }
+}
+
+async fn simulate_entry(contract_id: &str, inputs: &SimulationInputs<'_>, entry: Entry) -> CheckResult {
+    let plan = entry.plan();
+    let name = plan.function.to_string();
+    let Some(depositor) = inputs.depositor else {
+        return missing_input(name, "--depositor", "the vault's underlying asset");
+    };
+    let caller = Caller::Simulate { source: depositor, network: inputs.network };
+    let expected = match call_preview_by(contract_id, &caller, plan.preview, plan.amount_flag, plan.amount).await {
+        Ok(amount) => amount,
+        Err(stop) => return stop.finish(name, |m| format!("could not compute {}: {m}", plan.preview)),
+    };
+    simulate_and_compare(contract_id, &caller, &plan, expected).await
+}
+
+async fn simulate_exit(contract_id: &str, inputs: &SimulationInputs<'_>, exit: Exit) -> CheckResult {
+    let plan = exit.plan();
+    let name = plan.function.to_string();
+    let Some(holder) = inputs.holder else {
+        return missing_input(name, "--holder", "shares of the vault");
+    };
+    let caller = Caller::Simulate { source: holder, network: inputs.network };
+    let expected = match call_preview_by(contract_id, &caller, plan.preview, plan.amount_flag, plan.amount).await {
+        Ok(amount) => amount,
+        Err(stop) => return stop.finish(name, |m| format!("could not compute {}: {m}", plan.preview)),
+    };
+    // Shares the call would take from the holder: the preview's result for
+    // `withdraw`, the amount itself for `redeem`.
+    let shares_needed = if plan.amount_unit == "shares" { plan.amount } else { expected };
+    // The vault is its own share token. Read the same way as the #62 balance
+    // probe; an unreadable balance leaves the decision to the simulation.
+    if let Some(held) = token_balance(&caller, contract_id, holder).await
+        && held < shares_needed
+    {
+        return CheckResult::inconclusive(
+            name,
+            INSUFFICIENT_SHARES,
+            format!(
+                "the holder {holder} holds {held} shares of the vault, and this check needs \
+                 {shares_needed} to simulate {}. Not a finding about the vault. Pass --holder \
+                 with an address that holds more shares.",
+                plan.function
+            ),
+        );
+    }
+    simulate_and_compare(contract_id, &caller, &plan, expected).await
+}
+
+/// The part every simulated check shares: the limit, the simulated call, and
+/// the two comparisons.
+async fn simulate_and_compare(contract_id: &str, caller: &Caller<'_>, plan: &Plan, expected: i128) -> CheckResult {
+    let name = plan.function.to_string();
+    let address = caller.address();
+    let max_limit = match read_max_by(contract_id, caller, plan.max, plan.max_arg).await {
+        Ok(amount) => amount,
+        Err(stop) => return stop.finish(name, |m| format!("could not read {}: {m}", plan.max)),
+    };
+
+    let mut args = vec![format!("--{}", plan.amount_flag), plan.amount.to_string()];
+    for flag in plan.account_flags {
+        args.push(flag.to_string());
+        args.push(address.to_string());
+    }
+    let returned = match call_checked(caller, contract_id, plan.function, &args, false).await {
+        Ok(value) => match parse_non_negative_i128(&value) {
+            Some(amount) => amount,
+            None => {
+                return CheckResult::fail(
+                    name,
+                    format!("simulated {} returned a non-numeric or negative value: {value}", plan.function),
+                )
+            }
+        },
+        Err(stop) => return stop.finish(name, |m| format!("simulated {} failed: {m}", plan.function)),
+    };
+
+    if returned != expected {
+        return CheckResult::fail(
+            name,
+            format!(
+                "simulated {}({}) returned {returned} {}, which does not match {}({}) = {expected}. {SIMULATED_NOTE}",
+                plan.function, plan.amount, plan.result_unit, plan.preview, plan.amount
+            ),
+        );
+    }
+    if max_limit < plan.amount {
+        return CheckResult::fail(
+            name,
+            format!(
+                "{}({address}) ({max_limit} {}) is smaller than the amount this check simulated \
+                 ({} {}). {SIMULATED_NOTE}",
+                plan.max, plan.amount_unit, plan.amount, plan.amount_unit
+            ),
+        );
+    }
+    CheckResult::pass(
+        name,
+        format!(
+            "simulated {}({}) from {address}: {returned} {} matching {}(); {}={max_limit}. {SIMULATED_NOTE}",
+            plan.function, plan.amount, plan.result_unit, plan.preview, plan.max
+        ),
+    )
+}
+
+/// The 4 security checks on Mainnet in this version: NOT_APPLICABLE
+/// `security_checks_pending`. They will run on a Testnet copy of the Mainnet
+/// vault's code in a later version; nothing about the vault is said here.
+pub fn security_check_pending(name: &str) -> CheckResult {
+    CheckResult::not_applicable(
+        name.to_string(),
+        SECURITY_CHECKS_PENDING,
+        "on Mainnet this check runs on a temporary Testnet copy of the vault's code, which is \
+         planned for a later version; it was not run. Not a finding about the vault."
+            .to_string(),
+    )
+}
+
+/// `reason_code` of [`security_check_pending`].
+pub const SECURITY_CHECKS_PENDING: &str = "security_checks_pending";
+
 /// Calls `convert_to_shares(assets = 4_000_000)` (a read-only conversion,
 /// no vault shares are actually minted) and checks that:
 /// 1. Round-trip bound: `convert_to_assets(convert_to_shares(4_000_000))`
@@ -1002,10 +1348,16 @@ pub async fn check_redeem(contract_id: &str, source_account: &str) -> CheckResul
 /// 2. `total_assets()` is unchanged before/after the calls, since pure
 ///    conversions must not have any side effects on vault state.
 pub async fn check_convert_to_shares(contract_id: &str, source_account: &str) -> CheckResult {
+    check_convert_to_shares_by(contract_id, &Caller::Send(source_account)).await
+}
+
+/// [`check_convert_to_shares`] for any [`Caller`]. Reads only; the read-only
+/// mode runs it unchanged, as simulations.
+pub async fn check_convert_to_shares_by(contract_id: &str, caller: &Caller<'_>) -> CheckResult {
     let name = "convert_to_shares".to_string();
     const CONVERT_ASSETS: i128 = 4_000_000;
 
-    let before = match read_total_assets(contract_id, source_account).await {
+    let before = match read_total_assets_by(contract_id, caller).await {
         Ok(amount) => amount,
         Err(detail) => {
             return detail.finish(name, |detail| format!(
@@ -1014,12 +1366,12 @@ pub async fn check_convert_to_shares(contract_id: &str, source_account: &str) ->
         }
     };
 
-    let shares = match convert_to_shares(contract_id, source_account, CONVERT_ASSETS).await {
+    let shares = match convert_to_shares(contract_id, caller, CONVERT_ASSETS).await {
         Ok(amount) => amount,
         Err(detail) => return detail.finish(name, |m| m.to_string()),
     };
 
-    let roundtrip_assets = match convert_to_assets(contract_id, source_account, shares).await {
+    let roundtrip_assets = match convert_to_assets(contract_id, caller, shares).await {
         Ok(amount) => amount,
         Err(detail) => {
             return detail.finish(name, |detail| format!("round-trip convert_to_assets call failed: {detail}"))
@@ -1034,7 +1386,7 @@ pub async fn check_convert_to_shares(contract_id: &str, source_account: &str) ->
             ));
     }
 
-    let after = match read_total_assets(contract_id, source_account).await {
+    let after = match read_total_assets_by(contract_id, caller).await {
         Ok(amount) => amount,
         Err(detail) => {
             return detail.finish(name, |detail| format!("could not read total_assets after convert_to_shares: {detail}"))
@@ -1066,10 +1418,15 @@ pub async fn check_convert_to_shares(contract_id: &str, source_account: &str) ->
 /// 2. `total_assets()` is unchanged before/after the calls, since pure
 ///    conversions must not have any side effects on vault state.
 pub async fn check_convert_to_assets(contract_id: &str, source_account: &str) -> CheckResult {
+    check_convert_to_assets_by(contract_id, &Caller::Send(source_account)).await
+}
+
+/// [`check_convert_to_assets`] for any [`Caller`]. Reads only.
+pub async fn check_convert_to_assets_by(contract_id: &str, caller: &Caller<'_>) -> CheckResult {
     let name = "convert_to_assets".to_string();
     const CONVERT_SHARES: i128 = 4_000_000;
 
-    let before = match read_total_assets(contract_id, source_account).await {
+    let before = match read_total_assets_by(contract_id, caller).await {
         Ok(amount) => amount,
         Err(detail) => {
             return detail.finish(name, |detail| format!(
@@ -1078,12 +1435,12 @@ pub async fn check_convert_to_assets(contract_id: &str, source_account: &str) ->
         }
     };
 
-    let assets = match convert_to_assets(contract_id, source_account, CONVERT_SHARES).await {
+    let assets = match convert_to_assets(contract_id, caller, CONVERT_SHARES).await {
         Ok(amount) => amount,
         Err(detail) => return detail.finish(name, |m| m.to_string()),
     };
 
-    let roundtrip_shares = match convert_to_shares(contract_id, source_account, assets).await {
+    let roundtrip_shares = match convert_to_shares(contract_id, caller, assets).await {
         Ok(amount) => amount,
         Err(detail) => {
             return detail.finish(name, |detail| format!("round-trip convert_to_shares call failed: {detail}"))
@@ -1098,7 +1455,7 @@ pub async fn check_convert_to_assets(contract_id: &str, source_account: &str) ->
             ));
     }
 
-    let after = match read_total_assets(contract_id, source_account).await {
+    let after = match read_total_assets_by(contract_id, caller).await {
         Ok(amount) => amount,
         Err(detail) => {
             return detail.finish(name, |detail| format!("could not read total_assets after convert_to_assets: {detail}"))
@@ -1123,11 +1480,11 @@ pub async fn check_convert_to_assets(contract_id: &str, source_account: &str) ->
 /// non-negative `i128`.
 async fn convert_to_shares(
     contract_id: &str,
-    source_account: &str,
+    caller: &Caller<'_>,
     assets: i128,
 ) -> Result<i128, Stop> {
     let args = vec!["--assets".to_string(), assets.to_string()];
-    match invoke_checked(contract_id, "convert_to_shares", &args, source_account, false).await {
+    match call_checked(caller, contract_id, "convert_to_shares", &args, false).await {
         Ok(value) => parse_non_negative_i128(&value).ok_or_else(|| {
             Stop::Fail(format!("convert_to_shares returned a non-numeric or negative value: {value}"))
         }),
@@ -1139,11 +1496,11 @@ async fn convert_to_shares(
 /// non-negative `i128`.
 async fn convert_to_assets(
     contract_id: &str,
-    source_account: &str,
+    caller: &Caller<'_>,
     shares: i128,
 ) -> Result<i128, Stop> {
     let args = vec!["--shares".to_string(), shares.to_string()];
-    match invoke_checked(contract_id, "convert_to_assets", &args, source_account, false).await {
+    match call_checked(caller, contract_id, "convert_to_assets", &args, false).await {
         Ok(value) => parse_non_negative_i128(&value).ok_or_else(|| {
             Stop::Fail(format!("convert_to_assets returned a non-numeric or negative value: {value}"))
         }),
@@ -1197,6 +1554,7 @@ pub async fn check_donation_attack(
     target_vault: &str,
     attacker_account: &str,
     victim_account: &str,
+    simulate_target_reads: bool,
 ) -> CheckResult {
     let name = "donation_attack".to_string();
     const ATTACKER_DUST_DEPOSIT: i128 = 1;
@@ -1205,7 +1563,7 @@ pub async fn check_donation_attack(
     const SHARE_TOLERANCE_PCT: i128 = 90;
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, attacker_account).await {
+        match resolve_target_vault(target_vault, attacker_account, simulate_target_reads).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -1412,11 +1770,15 @@ pub async fn check_donation_attack(
 /// Vault A, `decimals_offset = 6`) or one using a non-SAC custom asset.
 /// This was caught by testing a vault combining both (`decimals_offset =
 /// 3`, a custom Soroban token) as a deliberate blind generalization test.
-pub async fn check_overflow_protection(target_vault: &str, deployer_account: &str) -> CheckResult {
+pub async fn check_overflow_protection(
+    target_vault: &str,
+    deployer_account: &str,
+    simulate_target_reads: bool,
+) -> CheckResult {
     let name = "overflow_protection".to_string();
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, deployer_account).await {
+        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -1575,7 +1937,11 @@ pub async fn check_overflow_protection(target_vault: &str, deployer_account: &st
 ///
 /// PASS only if both Test A and Test B hold exactly; FAIL with a specific
 /// detail identifying which comparison broke.
-pub async fn check_rounding_direction(target_vault: &str, deployer_account: &str) -> CheckResult {
+pub async fn check_rounding_direction(
+    target_vault: &str,
+    deployer_account: &str,
+    simulate_target_reads: bool,
+) -> CheckResult {
     let name = "rounding_direction".to_string();
     const SEED_DEPOSIT: i128 = 1000;
     const DONATION: i128 = 500;
@@ -1583,7 +1949,7 @@ pub async fn check_rounding_direction(target_vault: &str, deployer_account: &str
     const MINT_TEST_SHARES: i128 = 100;
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, deployer_account).await {
+        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -1815,6 +2181,7 @@ pub async fn check_access_control_probing(
     owner_account: &str,
     operator_account: &str,
     token_args: &TokenArgs,
+    simulate_target_reads: bool,
 ) -> CheckResult {
     let name = "access_control_probing".to_string();
     const SEED_DEPOSIT: i128 = 10_000_000;
@@ -1827,7 +2194,7 @@ pub async fn check_access_control_probing(
     const LIVE_UNTIL_LEDGER_HORIZON: u32 = 500_000;
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, owner_account).await {
+        match resolve_target_vault(target_vault, owner_account, simulate_target_reads).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -2099,7 +2466,12 @@ fn allowance_args(names: &TokenArgNames, owner: &str, spender: &str) -> Vec<Stri
 /// call becomes a [`Stop`] (see [`invoke_checked`]); a reply that is not a
 /// non-negative number is a `Stop::Fail`.
 async fn read_total_assets(contract_id: &str, source_account: &str) -> Result<i128, Stop> {
-    match invoke_checked(contract_id, "total_assets", &[], source_account, false).await {
+    read_total_assets_by(contract_id, &Caller::Send(source_account)).await
+}
+
+/// [`read_total_assets`] for any [`Caller`].
+async fn read_total_assets_by(contract_id: &str, caller: &Caller<'_>) -> Result<i128, Stop> {
+    match call_checked(caller, contract_id, "total_assets", &[], false).await {
         Ok(value) => parse_non_negative_i128(&value).ok_or_else(|| {
             Stop::Fail(format!("total_assets returned a non-numeric or negative value: {value}"))
         }),
@@ -2127,8 +2499,19 @@ async fn read_max(
     function_name: &str,
     arg_name: &str,
 ) -> Result<i128, Stop> {
-    let args = vec![format!("--{arg_name}"), account.to_string()];
-    match invoke_checked(contract_id, function_name, &args, account, false).await {
+    read_max_by(contract_id, &Caller::Send(account), function_name, arg_name).await
+}
+
+/// [`read_max`] for any [`Caller`]; the limit is asked for the caller's own
+/// address.
+async fn read_max_by(
+    contract_id: &str,
+    caller: &Caller<'_>,
+    function_name: &str,
+    arg_name: &str,
+) -> Result<i128, Stop> {
+    let args = vec![format!("--{arg_name}"), caller.address().to_string()];
+    match call_checked(caller, contract_id, function_name, &args, false).await {
         Ok(value) => parse_non_negative_i128(&value).ok_or_else(|| {
             Stop::Fail(format!("{function_name} returned a non-numeric or negative value: {value}"))
         }),
@@ -2152,16 +2535,26 @@ async fn read_max(
 /// or asset `decimals()`, an offset that cannot be derived, or a target with
 /// no Wasm of its own is `NotApplicable`; an unreachable network or an
 /// unclassified failure is `Inconclusive`; the other failures stay `Fail`.
+///
+/// With `simulate_target_reads` (the read-only mode) the three reads are
+/// simulations with `--send=no`, so no `invoke` reaches the target without it.
 async fn resolve_target_vault(
     target_vault: &str,
     caller_account: &str,
+    simulate_target_reads: bool,
 ) -> Result<(String, String, u32), Stop> {
     let wasm_hash = wasm_hash_checked(target_vault).await?;
+    let testnet = crate::net::testnet_flags();
+    let caller = if simulate_target_reads {
+        Caller::Simulate { source: caller_account, network: &testnet }
+    } else {
+        Caller::Send(caller_account)
+    };
 
     // `query_asset` is not part of SEP-56; a vault without it is a design this
     // check does not cover, not a vault that failed.
     let underlying_asset =
-        match invoke_checked(target_vault, "query_asset", &[], caller_account, true).await {
+        match call_checked(&caller, target_vault, "query_asset", &[], true).await {
             Ok(value) => match value.as_str() {
                 Some(s) => s.to_string(),
                 None => {
@@ -2178,7 +2571,7 @@ async fn resolve_target_vault(
         };
 
     let vault_decimals =
-        match invoke_checked(target_vault, "decimals", &[], caller_account, false).await {
+        match call_checked(&caller, target_vault, "decimals", &[], false).await {
             Ok(value) => parse_u32(&value).ok_or_else(|| {
                 Stop::Fail(format!(
                     "decimals() on {target_vault} returned an unexpected value: {value}"
@@ -2194,7 +2587,7 @@ async fn resolve_target_vault(
     // `decimals` on the underlying asset is a token function the tool calls, not
     // part of SEP-56; an asset without it is treated like a missing `query_asset`.
     let asset_decimals =
-        match invoke_checked(&underlying_asset, "decimals", &[], caller_account, true).await {
+        match call_checked(&caller, &underlying_asset, "decimals", &[], true).await {
             Ok(value) => parse_u32(&value).ok_or_else(|| {
                 Stop::Fail(format!(
                     "decimals() on underlying asset {underlying_asset} returned an unexpected \
@@ -2236,8 +2629,19 @@ async fn call_preview(
     arg_name: &str,
     amount: i128,
 ) -> Result<i128, Stop> {
+    call_preview_by(contract_id, &Caller::Send(source_account), function_name, arg_name, amount).await
+}
+
+/// [`call_preview`] for any [`Caller`].
+async fn call_preview_by(
+    contract_id: &str,
+    caller: &Caller<'_>,
+    function_name: &str,
+    arg_name: &str,
+    amount: i128,
+) -> Result<i128, Stop> {
     let args = vec![format!("--{arg_name}"), amount.to_string()];
-    match invoke_checked(contract_id, function_name, &args, source_account, false).await {
+    match call_checked(caller, contract_id, function_name, &args, false).await {
         Ok(value) => parse_non_negative_i128(&value).ok_or_else(|| {
             Stop::Fail(format!("{function_name} returned a non-numeric or negative value: {value}"))
         }),

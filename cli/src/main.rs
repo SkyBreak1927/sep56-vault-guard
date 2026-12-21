@@ -64,10 +64,30 @@ struct Cli {
     #[arg(long)]
     status_file: Option<std::path::PathBuf>,
 
-    /// Network of the vault. `mainnet` is read-only: nothing is signed or
-    /// sent, and this version stops after preflight.
+    /// Network of the vault. `mainnet` is always read-only: nothing is signed
+    /// or sent, and no option allows a call that changes state there.
     #[arg(long, value_enum, default_value = "testnet")]
     network: NetworkChoice,
+
+    /// Read-only mode: the target vault is only read, and deposit, mint,
+    /// withdraw and redeem are simulated on it with --send=no. On Testnet the 4
+    /// security checks still run on a temporary copy. Always on with
+    /// --network mainnet.
+    #[arg(long)]
+    read_only: bool,
+
+    /// Read-only mode: a public key (G…) that holds the vault's underlying
+    /// asset, the source of the simulated deposit and mint. On Testnet it
+    /// defaults to the address of `alice`; on Mainnet it must not be a local
+    /// identity, and without it those two checks are INCONCLUSIVE.
+    #[arg(long)]
+    depositor: Option<String>,
+
+    /// Read-only mode: a public key (G…) that holds shares of the vault, the
+    /// source of the simulated withdraw and redeem. Same defaults and rules as
+    /// --depositor.
+    #[arg(long)]
+    holder: Option<String>,
 
     /// Mainnet only: the RPC endpoint. Falls back to AEGIS_MAINNET_RPC_URL.
     #[arg(long)]
@@ -136,11 +156,13 @@ struct JsonCheckResult<'a> {
     /// Structured reason, on every row that is not a PASS (see `labels`).
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<labels::Reason>,
-    /// On every row: the run mode (`testnet`).
+    /// On every row: the run mode (`testnet`, `testnet_read_only`,
+    /// `mainnet_read_only`).
     mode: &'static str,
     /// On every row: the SEP-56 text the checks were written against.
     spec: &'static str,
-    /// On every row: `target` or `temporary_copy`.
+    /// On every row: `target`, `temporary_copy`, or `simulation` (a write
+    /// function simulated in a read-only mode).
     runs_on: &'static str,
 }
 
@@ -198,7 +220,13 @@ fn exit_code(tally: &Tally) -> i32 {
     }
 }
 
+#[cfg(test)]
 fn json_results(results: &[CheckResult]) -> Vec<JsonCheckResult<'_>> {
+    json_results_in(labels::MODE, results)
+}
+
+/// [`json_results`] for a run in `mode`.
+fn json_results_in<'a>(mode: &'static str, results: &'a [CheckResult]) -> Vec<JsonCheckResult<'a>> {
     results
         .iter()
         .map(|r| JsonCheckResult {
@@ -209,9 +237,9 @@ fn json_results(results: &[CheckResult]) -> Vec<JsonCheckResult<'_>> {
             reason_code: r.reason_code,
             raw_error: r.raw_error.as_deref(),
             reason: labels::reason_for(r),
-            mode: labels::MODE,
+            mode,
             spec: labels::SPEC_REFERENCE,
-            runs_on: labels::runs_on(&r.name),
+            runs_on: labels::runs_on_in(mode, &r.name),
         })
         .collect()
 }
@@ -240,22 +268,8 @@ fn now_ms() -> u64 {
 
 /// Prints a preflight error in the chosen format and ends with exit code 2.
 fn stop_at_preflight(failure: &preflight::PreflightError, output: &OutputFormat, vault: &str) -> ! {
-    stop_with_summary(failure, output, vault, None)
-}
-
-/// [`stop_at_preflight`] with a summary to show first (Mainnet, after a
-/// preflight that passed). The JSON payload stays the error object alone.
-fn stop_with_summary(
-    failure: &preflight::PreflightError,
-    output: &OutputFormat,
-    vault: &str,
-    summary: Option<&summary::VaultSummary>,
-) -> ! {
     match output {
         OutputFormat::Text => {
-            if let Some(summary) = summary {
-                print!("{}", summary::text_block(summary));
-            }
             eprintln!("{}: {}", failure.headline(), failure.problem);
             eprintln!();
             eprintln!("{}", failure.fix);
@@ -269,7 +283,7 @@ fn stop_with_summary(
         }
         OutputFormat::Markdown => {
             // On stdout, like the JSON payload, so a redirect keeps the report.
-            print!("{}", markdown::preflight_report(vault, env!("CARGO_PKG_VERSION"), failure, summary));
+            print!("{}", markdown::preflight_report(vault, env!("CARGO_PKG_VERSION"), failure, None));
         }
     }
     std::process::exit(EXIT_PREFLIGHT_FAILED);
@@ -281,14 +295,116 @@ fn usage_error(message: &str) -> ! {
     Cli::command().error(clap::error::ErrorKind::ArgumentConflict, message).exit()
 }
 
+/// The run mode: Mainnet is always read-only; Testnet is read-only with
+/// `--read-only`.
+fn run_mode(mainnet: bool, read_only: bool) -> &'static str {
+    if mainnet {
+        labels::MODE_MAINNET_READ_ONLY
+    } else if read_only {
+        labels::MODE_TESTNET_READ_ONLY
+    } else {
+        labels::MODE
+    }
+}
+
+/// What the read-only checks are simulated against and from.
+struct ReadOnlyPlan {
+    /// `--network testnet`, or the Mainnet RPC URL and passphrase.
+    network: Vec<String>,
+    /// The public key the reads of checks 1, 6 and 7 are simulated from.
+    reader: String,
+    depositor: Option<String>,
+    holder: Option<String>,
+}
+
+/// The 7 conformance checks in the read-only mode, in their fixed order and
+/// one after another. Every call to the target is a simulation with
+/// `--send=no`.
+async fn read_only_conformance(vault: &str, plan: &ReadOnlyPlan, reporter: &StatusReporter) -> [CheckResult; 7] {
+    let reader = checks::Caller::Simulate { source: &plan.reader, network: &plan.network };
+    let inputs = checks::SimulationInputs {
+        network: &plan.network,
+        depositor: plan.depositor.as_deref(),
+        holder: plan.holder.as_deref(),
+    };
+    let total_assets = run_tracked(reporter, "total_assets", checks::check_total_assets_by(vault, &reader)).await;
+    let deposit = run_tracked(reporter, "deposit", checks::check_deposit_simulated(vault, &inputs)).await;
+    let mint = run_tracked(reporter, "mint", checks::check_mint_simulated(vault, &inputs)).await;
+    let withdraw = run_tracked(reporter, "withdraw", checks::check_withdraw_simulated(vault, &inputs)).await;
+    let redeem = run_tracked(reporter, "redeem", checks::check_redeem_simulated(vault, &inputs)).await;
+    let convert_to_shares =
+        run_tracked(reporter, "convert_to_shares", checks::check_convert_to_shares_by(vault, &reader)).await;
+    let convert_to_assets =
+        run_tracked(reporter, "convert_to_assets", checks::check_convert_to_assets_by(vault, &reader)).await;
+    [total_assets, deposit, mint, withdraw, redeem, convert_to_shares, convert_to_assets]
+}
+
+/// The 4 security checks on Mainnet: not run in this version.
+async fn mainnet_security_pending(reporter: &StatusReporter) -> [CheckResult; 4] {
+    let mut out = Vec::with_capacity(4);
+    for id in ["donation_attack", "overflow_protection", "rounding_direction", "access_control_probing"] {
+        out.push(run_tracked(reporter, id, async { checks::security_check_pending(id) }).await);
+    }
+    out.try_into().unwrap_or_else(|_| unreachable!("four names, four results"))
+}
+
+/// Prints the results in the chosen format and ends the process with the exit
+/// code of [`exit_code`].
+fn finish(cli: &Cli, info: &markdown::RunInfo<'_>, vault_summary: &summary::VaultSummary, results: &[CheckResult]) {
+    let tally = tally(results);
+    match cli.output {
+        OutputFormat::Text => {
+            print!("{}", summary::text_block(vault_summary));
+            if labels::is_read_only(info.mode) {
+                println!("Mode: {} (the target vault is read, and its write functions are simulated with --send=no)", info.mode);
+            }
+            for result in results {
+                println!(
+                    "[{}] {} - {}",
+                    result.status.as_report_str(),
+                    result.name,
+                    result.detail
+                );
+            }
+            println!("{}", summary_line(&tally));
+        }
+        OutputFormat::Json => {
+            let output = serde_json::to_string_pretty(&json_results_in(info.mode, results))
+                .expect("results are serializable");
+            println!("{output}");
+        }
+        OutputFormat::Markdown => {
+            print!("{}", markdown::run_report(info, results));
+        }
+    }
+
+    let code = exit_code(&tally);
+    if code != 0 {
+        std::process::exit(code);
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
     let vault = cli.vault.as_str();
     let mainnet = cli.network == NetworkChoice::Mainnet;
+    let read_only = mainnet || cli.read_only;
+    let mode = run_mode(mainnet, read_only);
 
     if !mainnet && (cli.rpc_url.is_some() || cli.network_passphrase.is_some() || cli.source_address.is_some()) {
         usage_error("--rpc-url, --network-passphrase and --source-address are for --network mainnet only");
+    }
+    if !read_only && (cli.depositor.is_some() || cli.holder.is_some()) {
+        usage_error("--depositor and --holder are for --read-only or --network mainnet only");
+    }
+    // On Mainnet a malformed address is a preflight error (mainnet_address_refused).
+    if !mainnet {
+        for (flag, given) in [("--depositor", &cli.depositor), ("--holder", &cli.holder)] {
+            if given.as_deref().is_some_and(|a| !net::is_public_key(a)) {
+                usage_error(&format!("{flag} takes a public key (G…)"));
+            }
+        }
     }
     // The default vault is a Testnet deployment.
     if mainnet && vault == REFERENCE_VAULT_CONTRACT_ID {
@@ -298,7 +414,6 @@ async fn main() {
     if let Some(path) = &cli.command_log
         && let Err(e) = command_log::open(path)
     {
-        let mode = if mainnet { labels::MODE_MAINNET_READ_ONLY } else { labels::MODE };
         let failure = preflight::PreflightError::command_log_unwritable(
             &path.display().to_string(),
             &e.to_string(),
@@ -315,15 +430,42 @@ async fn main() {
             ),
             passphrase: cli.network_passphrase.clone(),
             source_address: cli.source_address.clone(),
+            depositor: cli.depositor.clone(),
+            holder: cli.holder.clone(),
         };
         let outcome = preflight::run_mainnet(vault, &settings).await;
         for warning in &outcome.warnings {
             eprintln!("[WARN] {warning}");
         }
-        if let Some(summary) = &outcome.summary {
-            write_summary_file(cli.summary_file.as_deref(), summary);
-        }
-        stop_with_summary(&outcome.error, &cli.output, vault, outcome.summary.as_ref());
+        let ready = match outcome.result {
+            Ok(ready) => ready,
+            Err(failure) => stop_at_preflight(&failure, &cli.output, vault),
+        };
+        write_summary_file(cli.summary_file.as_deref(), &ready.summary);
+
+        let plan = ReadOnlyPlan {
+            network: ready.context.network_flags.clone(),
+            reader: ready.context.source.clone(),
+            depositor: settings.depositor,
+            holder: settings.holder,
+        };
+        let started_ms = now_ms();
+        let reporter = StatusReporter::with_mode(cli.status_file.clone(), vault, mode).await;
+        // Nothing here deploys, sends or signs: every call is a read or a
+        // simulation that the gate in `run_stellar` lets through for Mainnet.
+        let conformance = read_only_conformance(vault, &plan, &reporter).await;
+        let security = mainnet_security_pending(&reporter).await;
+        let results: Vec<CheckResult> = conformance.into_iter().chain(security).collect();
+        let info = markdown::RunInfo {
+            vault,
+            cli_version: env!("CARGO_PKG_VERSION"),
+            started_ms,
+            completed_ms: now_ms(),
+            summary: Some(&ready.summary),
+            mode,
+        };
+        finish(&cli, &info, &ready.summary, &results);
+        return;
     }
 
     // Prerequisites first. A missing `stellar`, a missing identity or an
@@ -348,13 +490,37 @@ async fn main() {
             }
             preflight.token_args
         }
-        Err(failure) => stop_at_preflight(&failure, &cli.output, vault),
+        Err(mut failure) => {
+            failure.mode = mode;
+            stop_at_preflight(&failure, &cli.output, vault)
+        }
+    };
+
+    // Testnet read-only: the reads and simulations are made from `alice`'s
+    // public address unless other addresses were given.
+    let read_only_plan = if read_only {
+        let alice = match preflight::identity_address(SOURCE_ACCOUNT).await {
+            Ok(address) => address,
+            Err(mut failure) => {
+                failure.mode = mode;
+                stop_at_preflight(&failure, &cli.output, vault)
+            }
+        };
+        Some(ReadOnlyPlan {
+            network: net::testnet_flags(),
+            depositor: Some(cli.depositor.clone().unwrap_or_else(|| alice.clone())),
+            holder: Some(cli.holder.clone().unwrap_or_else(|| alice.clone())),
+            reader: alice,
+        })
+    } else {
+        None
     };
 
     // The summary is read before any check, so it shows the vault as it was
     // before the conformance checks change it. Simulated reads only.
     let read_context = summary::ReadContext {
         network_name: "testnet",
+        mode,
         network_flags: net::testnet_flags(),
         source: SOURCE_ACCOUNT.to_string(),
     };
@@ -362,7 +528,7 @@ async fn main() {
     write_summary_file(cli.summary_file.as_deref(), &vault_summary);
 
     let started_ms = now_ms();
-    let status_reporter = StatusReporter::new(cli.status_file.clone(), vault).await;
+    let status_reporter = StatusReporter::with_mode(cli.status_file.clone(), vault, mode).await;
 
     // The 7 Positive Conformance checks all read and mutate the SAME live
     // target vault and assert exact total_assets deltas (or, for the two
@@ -372,6 +538,9 @@ async fn main() {
     // false FAIL. So they stay strictly sequential, in this order, on this
     // one account.
     let conformance = async {
+        if let Some(plan) = &read_only_plan {
+            return read_only_conformance(vault, plan, &status_reporter).await;
+        }
         let total_assets = run_tracked(
             &status_reporter,
             "total_assets",
@@ -421,17 +590,17 @@ async fn main() {
             run_tracked(
                 &status_reporter,
                 "donation_attack",
-                checks::check_donation_attack(vault, DONATION_ATTACKER_ACCOUNT, VICTIM_ACCOUNT),
+                checks::check_donation_attack(vault, DONATION_ATTACKER_ACCOUNT, VICTIM_ACCOUNT, read_only),
             ),
             run_tracked(
                 &status_reporter,
                 "overflow_protection",
-                checks::check_overflow_protection(vault, OVERFLOW_DEPLOYER_ACCOUNT),
+                checks::check_overflow_protection(vault, OVERFLOW_DEPLOYER_ACCOUNT, read_only),
             ),
             run_tracked(
                 &status_reporter,
                 "rounding_direction",
-                checks::check_rounding_direction(vault, ROUNDING_DEPLOYER_ACCOUNT),
+                checks::check_rounding_direction(vault, ROUNDING_DEPLOYER_ACCOUNT, read_only),
             ),
             run_tracked(
                 &status_reporter,
@@ -441,6 +610,7 @@ async fn main() {
                     ACCESS_OWNER_ACCOUNT,
                     ACCESS_OPERATOR_ACCOUNT,
                     &token_args,
+                    read_only,
                 ),
             ),
         )
@@ -466,43 +636,15 @@ async fn main() {
         ])
         .collect();
 
-    let completed_ms = now_ms();
-    let tally = tally(&results);
-
-    match cli.output {
-        OutputFormat::Text => {
-            print!("{}", summary::text_block(&vault_summary));
-            for result in &results {
-                println!(
-                    "[{}] {} - {}",
-                    result.status.as_report_str(),
-                    result.name,
-                    result.detail
-                );
-            }
-            println!("{}", summary_line(&tally));
-        }
-        OutputFormat::Json => {
-            let output = serde_json::to_string_pretty(&json_results(&results))
-                .expect("results are serializable");
-            println!("{output}");
-        }
-        OutputFormat::Markdown => {
-            let info = markdown::RunInfo {
-                vault,
-                cli_version: env!("CARGO_PKG_VERSION"),
-                started_ms,
-                completed_ms,
-                summary: Some(&vault_summary),
-            };
-            print!("{}", markdown::run_report(&info, &results));
-        }
-    }
-
-    let code = exit_code(&tally);
-    if code != 0 {
-        std::process::exit(code);
-    }
+    let info = markdown::RunInfo {
+        vault,
+        cli_version: env!("CARGO_PKG_VERSION"),
+        started_ms,
+        completed_ms: now_ms(),
+        summary: Some(&vault_summary),
+        mode,
+    };
+    finish(&cli, &info, &vault_summary, &results);
 }
 
 #[cfg(test)]
@@ -547,6 +689,213 @@ mod tests {
             assert_eq!(row["mode"], "testnet");
             assert_eq!(row["spec"], "SEP-0056 v0.1.2 (Draft)");
         }
+    }
+
+    // ---- read-only mode (D1 PR 4) ------------------------------------------
+
+    use crate::rpc::testing;
+
+    const VAULT: &str = "CAMDXP2QABDOUMU6F6WPQ5HVKVXCD4MOWPLBZF4KHIBXAD7NT3AGYTNF";
+    const ASSET: &str = "CCNIPWVKCN225GVSFC77LBI6Y4TZLQRR3LUTS7JLGBXED3Y2PMDI6SSG";
+    /// Public keys only; no secret exists for either in this repository.
+    const DEPOSITOR: &str = "GADM7IRJPB5WVSD5CGLEMMWHWUP7TPCX63F75FWXOYU3UWVYHA4LNNF6";
+    const HOLDER: &str = "GBVI2LKJ6MP2QAHQGCTIHLZSHUSFZ27JFRXOKCJ7OCJOKN3OGLX6AUW7";
+
+    /// What the fake `stellar` answers: every preview and every simulated write
+    /// returns 7, so they match; `holder_shares` is the holder's share balance.
+    fn fake_vault(holder_shares: &'static str, deposit_returns: &'static str) -> impl FnMut(&[String]) -> Result<String, rpc::RpcError> {
+        move |args| {
+            let split = args.iter().position(|a| a == "--").unwrap_or(args.len());
+            let function = args.get(split + 1).map(String::as_str).unwrap_or("");
+            Ok(match (args.get(1).map(String::as_str), function) {
+                (Some("deploy"), _) => "CCOPYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_string(),
+                (Some("info"), _) => "ab".repeat(32),
+                (_, "total_assets" | "total_supply") => "\"1000000000\"".to_string(),
+                (_, f) if f.starts_with("max_") => "\"170141183460469231731687303715884105727\"".to_string(),
+                (_, "convert_to_shares" | "convert_to_assets") => "\"4000000\"".to_string(),
+                (_, "balance") => format!("\"{holder_shares}\""),
+                (_, "query_asset") => format!("\"{ASSET}\""),
+                (_, "decimals") => "7".to_string(),
+                (_, "deposit") => format!("\"{deposit_returns}\""),
+                _ => "\"7\"".to_string(),
+            })
+        }
+    }
+
+    fn plan(network: Vec<String>, depositor: Option<&str>, holder: Option<&str>) -> ReadOnlyPlan {
+        ReadOnlyPlan {
+            network,
+            reader: DEPOSITOR.to_string(),
+            depositor: depositor.map(str::to_string),
+            holder: holder.map(str::to_string),
+        }
+    }
+
+    async fn conformance_in(plan: &ReadOnlyPlan, mode: &'static str) -> Vec<CheckResult> {
+        let reporter = StatusReporter::with_mode(None, VAULT, mode).await;
+        read_only_conformance(VAULT, plan, &reporter).await.into_iter().collect()
+    }
+
+    /// The `invoke` lists among `calls` whose `--id` is `contract`.
+    fn invokes_of<'a>(calls: &'a [Vec<String>], contract: &str) -> Vec<&'a Vec<String>> {
+        calls
+            .iter()
+            .filter(|c| c.get(1).map(String::as_str) == Some("invoke"))
+            .filter(|c| c.windows(2).any(|w| w[0] == "--id" && w[1] == contract))
+            .collect()
+    }
+
+    fn assert_simulated(call: &[String]) {
+        let split = call.iter().position(|a| a == "--").unwrap();
+        assert_eq!(call[..split].iter().filter(|a| *a == "--send=no").count(), 1, "{call:?}");
+    }
+
+    #[tokio::test]
+    async fn testnet_read_only_conformance_only_simulates_on_the_target() {
+        testing::install(fake_vault("100000000", "7"));
+        let results = conformance_in(&plan(net::testnet_flags(), Some(DEPOSITOR), Some(HOLDER)), labels::MODE_TESTNET_READ_ONLY).await;
+        let calls = testing::take_calls();
+        for r in &results {
+            assert_eq!(r.status, CheckStatus::Pass, "{}: {}", r.name, r.detail);
+        }
+        assert!(!calls.is_empty());
+        for call in &calls {
+            assert_eq!(call[1], "invoke", "only invokes, no deploy or upload: {call:?}");
+            assert_simulated(call);
+            assert!(net::is_testnet_class(call), "{call:?}");
+        }
+        // The four write functions were simulated, from the given addresses.
+        for (function, source) in [("deposit", DEPOSITOR), ("mint", DEPOSITOR), ("withdraw", HOLDER), ("redeem", HOLDER)] {
+            let call = calls.iter().find(|c| c.iter().any(|a| a == function) && c.last().map(String::as_str) == Some(source)).unwrap_or_else(|| panic!("{function} was not simulated"));
+            let at = call.iter().position(|a| a == "--source-account").unwrap();
+            assert_eq!(call[at + 1], source);
+        }
+        assert!(results[1].detail.contains("Simulated with --send=no"), "{}", results[1].detail);
+    }
+
+    /// SOW 2: on the Mainnet path no command signs, sends, deploys or uploads.
+    #[tokio::test]
+    async fn mainnet_read_only_checks_never_sign_or_submit() {
+        testing::install(fake_vault("100000000", "7"));
+        let network = net::mainnet_flags("https://rpc.example.org");
+        let results = conformance_in(&plan(network, Some(DEPOSITOR), Some(HOLDER)), labels::MODE_MAINNET_READ_ONLY).await;
+        let reporter = StatusReporter::with_mode(None, VAULT, labels::MODE_MAINNET_READ_ONLY).await;
+        let security = mainnet_security_pending(&reporter).await;
+        let calls = testing::take_calls();
+        assert!(results.iter().all(|r| r.status == CheckStatus::Pass));
+        for call in &calls {
+            assert_eq!(net::mainnet_policy(call), Ok(()), "{call:?}");
+            assert!(!net::is_testnet_class(call), "{call:?}");
+            assert_simulated(call);
+            for forbidden in ["deploy", "upload", "install", "tx", "keys", "--send=yes", "--build-only"] {
+                assert!(!call.iter().any(|a| a == forbidden), "{forbidden}: {call:?}");
+            }
+        }
+        for r in &security {
+            assert_eq!(r.status, CheckStatus::NotApplicable);
+            assert_eq!(r.reason_code, Some("security_checks_pending"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_depositor_or_holder_is_missing_input_and_calls_nothing_for_it() {
+        testing::install(fake_vault("100000000", "7"));
+        let results = conformance_in(&plan(net::mainnet_flags("https://rpc.example.org"), None, None), labels::MODE_MAINNET_READ_ONLY).await;
+        let calls = testing::take_calls();
+        for (i, flag) in [(1, "--depositor"), (2, "--depositor"), (3, "--holder"), (4, "--holder")] {
+            assert_eq!(results[i].status, CheckStatus::Inconclusive);
+            assert_eq!(results[i].reason_code, Some("missing_input"));
+            assert!(results[i].detail.contains(flag), "{}", results[i].detail);
+        }
+        for function in ["deposit", "mint", "withdraw", "redeem", "preview_deposit", "max_redeem"] {
+            assert!(!calls.iter().any(|c| c.iter().any(|a| a == function)), "{function} was called");
+        }
+        assert_eq!(results[0].status, CheckStatus::Pass);
+        assert_eq!(exit_code(&tally(&results)), 3);
+    }
+
+    #[tokio::test]
+    async fn a_holder_with_too_few_shares_is_insufficient_shares() {
+        testing::install(fake_vault("3", "7"));
+        let results = conformance_in(&plan(net::testnet_flags(), Some(DEPOSITOR), Some(HOLDER)), labels::MODE_TESTNET_READ_ONLY).await;
+        let calls = testing::take_calls();
+        for i in [3, 4] {
+            assert_eq!(results[i].status, CheckStatus::Inconclusive, "{}", results[i].detail);
+            assert_eq!(results[i].reason_code, Some("insufficient_shares"));
+            assert!(results[i].detail.contains("holds 3 shares"), "{}", results[i].detail);
+        }
+        assert!(results[3].detail.contains("needs 7"), "{}", results[3].detail);
+        assert!(results[4].detail.contains("needs 1000000"), "{}", results[4].detail);
+        // The balance read is the vault's own `balance`, and neither write was simulated.
+        assert!(invokes_of(&calls, VAULT).iter().any(|c| c.iter().any(|a| a == "balance")));
+        assert!(!calls.iter().any(|c| c.iter().any(|a| a == "withdraw" || a == "redeem")));
+    }
+
+    #[tokio::test]
+    async fn a_simulated_result_that_differs_from_the_preview_is_a_fail() {
+        testing::install(fake_vault("100000000", "8"));
+        let results = conformance_in(&plan(net::testnet_flags(), Some(DEPOSITOR), Some(HOLDER)), labels::MODE_TESTNET_READ_ONLY).await;
+        testing::take_calls();
+        assert_eq!(results[1].status, CheckStatus::Fail);
+        assert!(results[1].detail.contains("does not match preview_deposit"), "{}", results[1].detail);
+        assert_eq!(labels::reason_for(&results[1]).unwrap().code, "behavior_mismatch");
+    }
+
+    #[tokio::test]
+    async fn testnet_read_only_security_checks_only_simulate_on_the_target() {
+        let tokens: interface::TokenArgs = Err("not read in this test".to_string());
+        for check in 0..4 {
+            testing::install(fake_vault("100000000", "7"));
+            let _ = match check {
+                0 => checks::check_donation_attack(VAULT, "grace", "bob", true).await,
+                1 => checks::check_overflow_protection(VAULT, "carol", true).await,
+                2 => checks::check_rounding_direction(VAULT, "dave", true).await,
+                _ => checks::check_access_control_probing(VAULT, "erin", "frank", &tokens, true).await,
+            };
+            let calls = testing::take_calls();
+            let target = invokes_of(&calls, VAULT);
+            assert!(!target.is_empty() || check == 3, "check {check} read nothing of the target");
+            for call in target {
+                assert_simulated(call);
+            }
+            // A deploy, when there is one, makes the temporary copy, never the target.
+            for call in calls.iter().filter(|c| c.get(1).map(String::as_str) == Some("deploy")) {
+                assert!(!call.iter().any(|a| a == VAULT), "{call:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn read_only_json_rows_carry_the_mode_and_simulation() {
+        let results = [
+            result("total_assets", CheckStatus::Pass, None),
+            result("deposit", CheckStatus::Inconclusive, Some("missing_input")),
+            result("withdraw", CheckStatus::Inconclusive, Some("insufficient_shares")),
+            result("donation_attack", CheckStatus::NotApplicable, Some("security_checks_pending")),
+        ];
+        let json: serde_json::Value = serde_json::to_value(json_results_in(labels::MODE_MAINNET_READ_ONLY, &results)).unwrap();
+        assert_eq!(json[0]["runs_on"], "target");
+        assert_eq!(json[1]["runs_on"], "simulation");
+        assert_eq!(json[1]["reason"]["code"], "missing_input");
+        assert_eq!(json[2]["reason"]["code"], "insufficient_shares");
+        assert_eq!(json[3]["runs_on"], "temporary_copy");
+        assert_eq!(json[3]["reason"]["code"], "security_checks_pending");
+        for row in json.as_array().unwrap() {
+            assert_eq!(row["mode"], "mainnet_read_only");
+        }
+        let testnet: serde_json::Value = serde_json::to_value(json_results_in(labels::MODE_TESTNET_READ_ONLY, &results)).unwrap();
+        assert_eq!(testnet[1]["mode"], "testnet_read_only");
+        assert_eq!(testnet[1]["runs_on"], "simulation");
+        // Without --read-only nothing changes.
+        assert_eq!(serde_json::to_value(json_results(&results)).unwrap()[1]["runs_on"], "target");
+    }
+
+    #[test]
+    fn the_mode_follows_the_network_and_the_flag() {
+        assert_eq!(run_mode(false, false), "testnet");
+        assert_eq!(run_mode(false, true), "testnet_read_only");
+        assert_eq!(run_mode(true, false), "mainnet_read_only");
+        assert_eq!(run_mode(true, true), "mainnet_read_only");
     }
 
     #[test]

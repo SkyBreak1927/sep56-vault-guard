@@ -78,8 +78,6 @@ pub const MAINNET_RPC_MISSING: &str = "mainnet_rpc_missing";
 pub const MAINNET_ADDRESS_REFUSED: &str = "mainnet_address_refused";
 /// `code` when the endpoint could not simulate a read.
 pub const MAINNET_SIMULATION_FAILED: &str = "mainnet_simulation_failed";
-/// `code` of a Mainnet run that passed preflight: no check runs there yet.
-pub const MAINNET_CHECKS_NOT_AVAILABLE: &str = "mainnet_checks_not_available";
 
 impl PreflightError {
     fn new(code: &'static str, problem: String, fix: String) -> Self {
@@ -110,7 +108,6 @@ impl PreflightError {
     pub fn headline(&self) -> &'static str {
         match self.code {
             UNSUPPORTED_INTERFACE => "Unsupported interface",
-            MAINNET_CHECKS_NOT_AVAILABLE => "No checks on Mainnet",
             RPC_UNAVAILABLE => "RPC unavailable",
             _ => "Prerequisite missing",
         }
@@ -273,6 +270,21 @@ async fn check_identities(accounts: &[&str]) -> Result<(), PreflightError> {
     ))
 }
 
+/// The public address of a local Testnet identity (`keys address`, a local
+/// read). The read-only mode uses `alice`'s address when `--depositor` or
+/// `--holder` is not given on Testnet.
+pub async fn identity_address(name: &str) -> Result<String, PreflightError> {
+    let args = vec!["keys".to_string(), "address".to_string(), name.to_string()];
+    match run_stellar(&args).await {
+        Ok(address) if net::is_public_key(address.trim()) => Ok(address.trim().to_string()),
+        _ => Err(PreflightError::new(
+            "identities_missing",
+            format!("the public address of the test identity {name} could not be read"),
+            format!("Create it with: stellar keys generate {name} --network testnet --fund"),
+        )),
+    }
+}
+
 /// (c) The vault address is a Soroban contract that exists on testnet.
 async fn check_vault_is_a_contract(vault: &str) -> Result<(), PreflightError> {
     check_vault_address(vault)?;
@@ -401,6 +413,12 @@ pub struct MainnetSettings {
     pub passphrase: Option<String>,
     /// From `--source-address`: the public key simulations are made from.
     pub source_address: Option<String>,
+    /// From `--depositor`: a public key that holds the underlying asset, for
+    /// the simulated `deposit` and `mint`. May be left out (`missing_input`).
+    pub depositor: Option<String>,
+    /// From `--holder`: a public key that holds vault shares, for the
+    /// simulated `withdraw` and `redeem`. May be left out (`missing_input`).
+    pub holder: Option<String>,
 }
 
 /// The RPC URL of a Mainnet run: the flag wins over the variable, and an empty
@@ -409,38 +427,38 @@ pub fn resolve_rpc_url(flag: Option<String>, variable: Option<String>) -> Option
     [flag, variable].into_iter().flatten().map(|u| u.trim().to_string()).find(|u| !u.is_empty())
 }
 
-/// How a Mainnet run ended. No check runs on Mainnet in this version, so there
-/// is always an error object; a run whose preflight passed says so in its code.
+/// How a Mainnet preflight ended: either the reads and simulations may start,
+/// or no check runs and this is the error.
 pub struct MainnetOutcome {
     pub warnings: Vec<String>,
-    pub error: PreflightError,
-    /// Read only when preflight passed (`mainnet_checks_not_available`).
-    pub summary: Option<crate::summary::VaultSummary>,
+    pub result: Result<MainnetReady, PreflightError>,
+}
+
+/// A Mainnet run whose preflight passed.
+pub struct MainnetReady {
+    /// Where the reads and simulations go, and the `--source-address` they are
+    /// made from.
+    pub context: crate::summary::ReadContext,
+    /// Read after preflight, before any check.
+    pub summary: crate::summary::VaultSummary,
 }
 
 /// The Mainnet preflight: reads and one simulation, nothing signed or sent.
-/// When it passes, the vault summary is read the same way.
+/// When it passes, the vault summary is read the same way, and the read-only
+/// checks may run.
 pub async fn run_mainnet(vault: &str, settings: &MainnetSettings) -> MainnetOutcome {
     let mut warnings = Vec::new();
-    let mut summary = None;
-    let mut error = match mainnet_steps(vault, settings, &mut warnings).await {
-        Ok(ctx) => {
-            summary = Some(crate::summary::read_summary(vault, &ctx).await);
-            PreflightError::new(
-            MAINNET_CHECKS_NOT_AVAILABLE,
-            format!(
-                "preflight passed for {vault} on Mainnet. This version runs no checks on \
-                 Mainnet, so there is no result about the vault."
-            ),
-            "Run the checks on a Testnet deployment of the vault (--network testnet, the \
-             default)."
-                .to_string(),
-            )
+    let result = match mainnet_steps(vault, settings, &mut warnings).await {
+        Ok(context) => {
+            let summary = crate::summary::read_summary(vault, &context).await;
+            Ok(MainnetReady { context, summary })
         }
-        Err(error) => error,
+        Err(mut error) => {
+            error.mode = labels::MODE_MAINNET_READ_ONLY;
+            Err(error)
+        }
     };
-    error.mode = labels::MODE_MAINNET_READ_ONLY;
-    MainnetOutcome { warnings, error, summary }
+    MainnetOutcome { warnings, result }
 }
 
 /// The preflight steps; on success, where and from whom later reads go.
@@ -478,10 +496,19 @@ async fn mainnet_steps(
             }));
         }
     };
+    let mut addresses = vec![("--source-address", source)];
+    for (flag, given) in [("--depositor", &settings.depositor), ("--holder", &settings.holder)] {
+        if let Some(address) = given.as_deref() {
+            if !net::is_public_key(address) {
+                return Err(address_refused(&format!("{flag} is not a public key (G…)")));
+            }
+            addresses.push((flag, address));
+        }
+    }
     check_vault_address(vault)?;
 
     check_stellar_available().await?;
-    check_not_a_local_identity(source).await?;
+    check_not_a_local_identity(&addresses).await?;
 
     let network = net::mainnet_flags(rpc_url);
     check_network(&network, net::MAINNET_PASSPHRASE, "Mainnet", vault).await?;
@@ -497,26 +524,26 @@ async fn mainnet_steps(
             warnings.push(format!("the interface of {vault} could not be read ({reason})"));
         }
     }
-    Ok(crate::summary::ReadContext { network_name: "mainnet", network_flags: network, source: source.to_string() })
+    Ok(crate::summary::ReadContext { network_name: "mainnet", mode: labels::MODE_MAINNET_READ_ONLY, network_flags: network, source: source.to_string() })
 }
 
 fn address_refused(why: &str) -> PreflightError {
     PreflightError::new(
         MAINNET_ADDRESS_REFUSED,
         why.to_string(),
-        "Pass --source-address with a public key (G…) that is not one of the identities \
-         in your local Stellar key store."
+        "Pass --source-address, and --depositor and --holder when given, with a public key \
+         (G…) that is not one of the identities in your local Stellar key store."
             .to_string(),
     )
 }
 
-/// The source address must not belong to a local identity, so that no key on
-/// this machine could ever stand behind a Mainnet call. If the identities
-/// cannot all be read, the address is refused.
-async fn check_not_a_local_identity(source: &str) -> Result<(), PreflightError> {
+/// No address given for Mainnet may belong to a local identity (decision D6),
+/// so that no key on this machine could ever stand behind a Mainnet call. If
+/// the identities cannot all be read, the addresses are refused.
+async fn check_not_a_local_identity(addresses: &[(&str, &str)]) -> Result<(), PreflightError> {
     let unreadable = || {
         address_refused(
-            "the local identities could not all be read, so --source-address could not be \
+            "the local identities could not all be read, so the given addresses could not be \
              compared with them",
         )
     };
@@ -528,9 +555,9 @@ async fn check_not_a_local_identity(source: &str) -> Result<(), PreflightError> 
         if !net::is_public_key(address) {
             return Err(unreadable());
         }
-        if address == source {
+        if let Some((flag, _)) = addresses.iter().find(|(_, given)| *given == address) {
             return Err(address_refused(&format!(
-                "--source-address is the address of the local identity `{name}`"
+                "{flag} is the address of the local identity `{name}`"
             )));
         }
     }
@@ -818,16 +845,31 @@ mod network_tests {
             rpc_url: Some(RPC.to_string()),
             passphrase: None,
             source_address: Some(SOURCE.to_string()),
+            depositor: None,
+            holder: None,
         }
     }
+
+    /// What `run_in` returns for a preflight that passed.
+    const PASSED: &str = "passed";
 
     /// Runs the Mainnet preflight in the given world and returns the error code
     /// and every argument list `run_stellar` started a command with.
     async fn run_in(world: World, settings: MainnetSettings) -> (&'static str, Vec<Vec<String>>) {
         testing::install(move |args| reply(world, args));
         let outcome = run_mainnet(VAULT, &settings).await;
-        assert_eq!(outcome.error.mode, "mainnet_read_only");
-        (outcome.error.code, testing::take_calls())
+        let code = match &outcome.result {
+            Ok(ready) => {
+                assert_eq!(ready.summary.mode, "mainnet_read_only");
+                assert_eq!(ready.context.source, SOURCE);
+                PASSED
+            }
+            Err(error) => {
+                assert_eq!(error.mode, "mainnet_read_only");
+                error.code
+            }
+        };
+        (code, testing::take_calls())
     }
 
     /// SOW 2 evidence: whatever happens, the Mainnet path only reads and
@@ -836,7 +878,7 @@ mod network_tests {
     async fn mainnet_path_never_signs_or_submits_a_transaction() {
         let mut invokes = 0;
         for (world, code) in [
-            (World::Good, MAINNET_CHECKS_NOT_AVAILABLE),
+            (World::Good, PASSED),
             (World::AssetContract, "vault_not_a_contract"),
             (World::NotSep56, UNSUPPORTED_INTERFACE),
             (World::TestnetEndpoint, NETWORK_MISMATCH),
@@ -888,7 +930,7 @@ mod network_tests {
         assert_eq!(code, NETWORK_MISMATCH);
         assert!(calls.is_empty(), "{calls:?}");
         let given = MainnetSettings { passphrase: Some(MAINNET_PASSPHRASE.to_string()), ..settings() };
-        assert_eq!(run_in(World::Good, given).await.0, MAINNET_CHECKS_NOT_AVAILABLE);
+        assert_eq!(run_in(World::Good, given).await.0, PASSED);
     }
 
     #[tokio::test]
@@ -906,6 +948,30 @@ mod network_tests {
             assert_eq!(code, MAINNET_ADDRESS_REFUSED);
             assert!(calls.is_empty(), "{calls:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn depositor_or_holder_that_is_not_a_public_key_is_refused() {
+        for (flag, given) in [("depositor", "alice"), ("holder", "SBAD"), ("holder", VAULT)] {
+            let mut s = settings();
+            if flag == "depositor" { s.depositor = Some(given.to_string()) } else { s.holder = Some(given.to_string()) }
+            let (code, calls) = run_in(World::Good, s).await;
+            assert_eq!(code, MAINNET_ADDRESS_REFUSED, "{flag} {given}");
+            assert!(calls.is_empty(), "{calls:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_holder_that_is_a_local_identity_is_refused_d6() {
+        // `keys address <any>` answers LOCAL in the fake world.
+        let s = MainnetSettings { holder: Some(LOCAL.to_string()), ..settings() };
+        testing::install(|args| reply(World::Good, args));
+        let outcome = run_mainnet(VAULT, &s).await;
+        let calls = testing::take_calls();
+        let Err(error) = outcome.result else { panic!("a local identity's address was accepted") };
+        assert_eq!(error.code, MAINNET_ADDRESS_REFUSED);
+        assert!(error.problem.starts_with("--holder is the address of the local identity"), "{}", error.problem);
+        assert!(calls.iter().all(|c| c[0] == "keys" || c[0] == "--version"), "{calls:?}");
     }
 
     #[tokio::test]

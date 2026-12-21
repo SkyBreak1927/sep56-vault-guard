@@ -26,6 +26,45 @@ pub enum RpcError {
     /// The read-only gate (`net::mainnet_policy`) refused the argument list.
     /// No process was started.
     Refused(String),
+    /// The process did not finish within the per-command limit
+    /// ([`command_timeout`]) and was stopped. If the command was a
+    /// transaction, it may still have reached the network; it is never run a
+    /// second time.
+    Timeout { secs: u64 },
+}
+
+/// Environment variable with the per-command limit, in whole seconds.
+pub const COMMAND_TIMEOUT_VAR: &str = "AEGIS_COMMAND_TIMEOUT_SECS";
+/// Per-command limit when [`COMMAND_TIMEOUT_VAR`] is unset or not a positive
+/// whole number. Stellar CLI 28.0.0 gives up on an RPC request that gets no
+/// answer after about 60 s by itself ("Request timeout"); this limit also
+/// covers a process that never ends for another reason.
+pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 60;
+
+/// Reads the per-command limit from a value of [`COMMAND_TIMEOUT_VAR`].
+fn parse_command_timeout(value: Option<&str>) -> u64 {
+    value
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+        .unwrap_or(DEFAULT_COMMAND_TIMEOUT_SECS)
+}
+
+/// The per-command limit for this process, in seconds.
+pub fn command_timeout_secs() -> u64 {
+    parse_command_timeout(std::env::var(COMMAND_TIMEOUT_VAR).ok().as_deref())
+}
+
+/// Awaits `output` for at most `secs` seconds. When the limit passes, the
+/// future is dropped; with `kill_on_drop` set on the command, that stops the
+/// process.
+async fn output_within<F>(output: F, secs: u64) -> Result<std::process::Output, RpcError>
+where
+    F: std::future::Future<Output = std::io::Result<std::process::Output>>,
+{
+    match tokio::time::timeout(std::time::Duration::from_secs(secs), output).await {
+        Ok(result) => result.map_err(RpcError::Spawn),
+        Err(_) => Err(RpcError::Timeout { secs }),
+    }
 }
 
 impl fmt::Display for RpcError {
@@ -51,6 +90,10 @@ impl fmt::Display for RpcError {
                 "failed to parse `stellar` command output as JSON: {source} (raw output: {raw:?})"
             ),
             RpcError::Refused(why) => f.write_str(why),
+            RpcError::Timeout { secs } => write!(
+                f,
+                "`stellar` command did not finish within {secs} s and was stopped; it was not run again"
+            ),
         }
     }
 }
@@ -60,7 +103,10 @@ impl std::error::Error for RpcError {
         match self {
             RpcError::Spawn(e) => Some(e),
             RpcError::InvalidJson { source, .. } => Some(source),
-            RpcError::CommandFailed { .. } | RpcError::UnexpectedStderr(_) | RpcError::Refused(_) => None,
+            RpcError::CommandFailed { .. }
+            | RpcError::UnexpectedStderr(_)
+            | RpcError::Refused(_)
+            | RpcError::Timeout { .. } => None,
         }
     }
 }
@@ -88,11 +134,14 @@ pub(crate) async fn run_stellar(args: &[String]) -> Result<String, RpcError> {
     }
 
     let mut command = Command::new("stellar");
-    command.args(args).stdin(Stdio::null());
+    command.args(args).stdin(Stdio::null()).kill_on_drop(true);
     for variable in crate::net::env_to_scrub() {
         command.env_remove(variable);
     }
-    let output = command.output().await.map_err(RpcError::Spawn)?;
+    // A command that never ends would hold the whole run. Past the limit the
+    // process is stopped and the call is reported as timed out; nothing here
+    // or in the callers runs it again.
+    let output = output_within(command.output(), command_timeout_secs()).await?;
 
     let mut stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     // An RPC URL can carry a key, and the CLI may quote it in an error.
@@ -340,6 +389,11 @@ pub enum ErrorClass {
     NotAStandardVault,
     /// The RPC endpoint could not be reached.
     Network,
+    /// The command did not finish in time: stopped by the per-command limit,
+    /// or Stellar CLI's own RPC request timed out.
+    Timeout,
+    /// The RPC endpoint answered HTTP 429 (too many requests).
+    RateLimited,
     /// Anything else, including an empty text.
     Unclassified,
 }
@@ -353,8 +407,16 @@ impl ErrorClass {
             ErrorClass::ConstructorMismatch => "constructor_mismatch",
             ErrorClass::NotAStandardVault => "not_a_standard_vault",
             ErrorClass::Network => "network_error",
+            ErrorClass::Timeout => "rpc_timeout",
+            ErrorClass::RateLimited => "rpc_rate_limited",
             ErrorClass::Unclassified => "unclassified_error",
         }
+    }
+
+    /// True for the classes that are about the RPC or the network, not about
+    /// the vault or the test accounts.
+    pub fn is_network(self) -> bool {
+        matches!(self, ErrorClass::Network | ErrorClass::Timeout | ErrorClass::RateLimited)
     }
 }
 
@@ -365,16 +427,27 @@ impl RpcError {
         match self {
             RpcError::CommandFailed { stderr, .. } => Some(stderr),
             RpcError::UnexpectedStderr(stderr) => Some(stderr),
-            RpcError::Spawn(_) | RpcError::InvalidJson { .. } | RpcError::Refused(_) => None,
+            RpcError::Spawn(_) | RpcError::InvalidJson { .. } | RpcError::Refused(_) | RpcError::Timeout { .. } => {
+                None
+            }
         }
     }
 
     /// Classifies this error. A process that could not be started, or output
     /// that was not JSON, says nothing about the vault and is `Unclassified`.
+    /// A process stopped by the per-command limit is `Timeout`.
     #[allow(dead_code)]
     pub fn classify(&self, kind: CommandKind) -> ErrorClass {
+        if self.is_timeout() {
+            return ErrorClass::Timeout;
+        }
         self.error_text()
             .map_or(ErrorClass::Unclassified, |text| classify_error_text(kind, text))
+    }
+
+    /// True when the process was stopped by the per-command limit.
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, RpcError::Timeout { .. })
     }
 }
 
@@ -398,6 +471,19 @@ pub fn classify_error_text(kind: CommandKind, text: &str) -> ErrorClass {
     // failures and HTTP error statuses, which may read differently.
     if text.contains("client error (Connect)") {
         return ErrorClass::Network;
+    }
+    // Stellar CLI 28.0.0 against a local server that answered HTTP 429 to every
+    // request: "❌ error: Request rejected `429`", the same line for `network
+    // info`, `contract info hash` and `contract invoke --send=no` (captured on
+    // 21 Dec 2026). Not checked against a real RPC provider's rate limit.
+    if text.contains("Request rejected `429`") {
+        return ErrorClass::RateLimited;
+    }
+    // Stellar CLI 28.0.0 against a local server that accepted the connection and
+    // never answered: "❌ error: Request timeout" after about 60 s (`network
+    // info`, captured on 21 Dec 2026).
+    if text.contains("error: Request timeout") {
+        return ErrorClass::Timeout;
     }
 
     match kind {
@@ -508,10 +594,14 @@ enum FirstLook<'a> {
     /// No text and nothing to repeat (the process did not start, or its output
     /// was not JSON).
     Nothing,
+    /// Stopped by the per-command limit. Never repeated: a transaction that
+    /// timed out may already be on the network.
+    TimedOut,
 }
 
 fn first_look(err: &RpcError) -> FirstLook<'_> {
     match err {
+        RpcError::Timeout { .. } => FirstLook::TimedOut,
         RpcError::CommandFailed { stderr, .. } if stderr.trim().is_empty() => FirstLook::Silent,
         RpcError::CommandFailed { stderr, .. } => FirstLook::Text(stderr),
         RpcError::UnexpectedStderr(text) if !text.trim().is_empty() => FirstLook::Text(text),
@@ -523,7 +613,6 @@ fn first_look(err: &RpcError) -> FirstLook<'_> {
         }
     }
 }
-
 /// Works out why `err` happened, repeating the command at most once.
 ///
 /// Text already in `err` is classified as it is. Only when the command failed
@@ -544,6 +633,7 @@ where
             retry: RetryNote::NotRetried,
         },
         FirstLook::Nothing => unknown(RetryNote::NotRetried),
+        FirstLook::TimedOut => Diagnosis { class: ErrorClass::Timeout, raw: None, retry: RetryNote::NotRetried },
         FirstLook::Silent if kind == CommandKind::Deploy => unknown(RetryNote::NotRetried),
         FirstLook::Silent => match repeat().await {
             Err(RpcError::CommandFailed { stderr, .. }) if !stderr.trim().is_empty() => Diagnosis {
@@ -551,6 +641,9 @@ where
                 raw: Some(stderr.trim().to_string()),
                 retry: RetryNote::RetriedFoundText,
             },
+            Err(RpcError::Timeout { .. }) => {
+                Diagnosis { class: ErrorClass::Timeout, raw: None, retry: RetryNote::RetriedNoText }
+            }
             Err(_) => unknown(RetryNote::RetriedNoText),
             Ok(_) => unknown(RetryNote::RetriedSucceeded),
         },
@@ -802,8 +895,100 @@ Event log (newest first):
         assert_eq!(spawn.classify(CommandKind::Invoke), ErrorClass::Unclassified);
     }
 
+    // Stellar CLI 28.0.0 against local servers (no real network), without
+    // --quiet; with --quiet it printed nothing in both cases.
+    const K_RPC_429: &str = "❌ error: Request rejected `429`";
+    const L_RPC_NO_ANSWER: &str = "❌ error: Request timeout";
+    const M_RPC_503: &str = "❌ error: Request rejected `503`";
+
+    #[test]
+    fn http_429_is_rate_limited_and_no_answer_is_a_timeout() {
+        for kind in [CommandKind::Invoke, CommandKind::Deploy, CommandKind::Info] {
+            assert_eq!(classify_error_text(kind, K_RPC_429), ErrorClass::RateLimited);
+            assert_eq!(classify_error_text(kind, L_RPC_NO_ANSWER), ErrorClass::Timeout);
+            // Another HTTP status is not claimed.
+            assert_eq!(classify_error_text(kind, M_RPC_503), ErrorClass::Unclassified);
+        }
+        assert!(ErrorClass::RateLimited.is_network() && ErrorClass::Timeout.is_network());
+        assert!(ErrorClass::Network.is_network());
+        assert!(!ErrorClass::Unclassified.is_network() && !ErrorClass::InsufficientTokenBalance.is_network());
+    }
+
+    #[test]
+    fn a_stopped_process_classifies_as_a_timeout() {
+        let err = RpcError::Timeout { secs: 60 };
+        assert!(err.is_timeout());
+        assert_eq!(err.error_text(), None);
+        for kind in [CommandKind::Invoke, CommandKind::Deploy, CommandKind::Info] {
+            assert_eq!(err.classify(kind), ErrorClass::Timeout);
+        }
+        assert!(err.to_string().contains("60 s") && err.to_string().contains("not run again"));
+    }
+
+    #[test]
+    fn the_command_limit_is_read_from_its_variable() {
+        assert_eq!(parse_command_timeout(None), DEFAULT_COMMAND_TIMEOUT_SECS);
+        assert_eq!(DEFAULT_COMMAND_TIMEOUT_SECS, 60);
+        assert_eq!(parse_command_timeout(Some("5")), 5);
+        assert_eq!(parse_command_timeout(Some(" 120 ")), 120);
+        for bad in ["", "0", "-3", "1.5", "soon"] {
+            assert_eq!(parse_command_timeout(Some(bad)), DEFAULT_COMMAND_TIMEOUT_SECS, "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_command_past_its_limit_is_stopped_as_a_timeout() {
+        let never = std::future::pending::<std::io::Result<std::process::Output>>();
+        let started = std::time::Instant::now();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), output_within(never, 1)).await;
+        let Ok(Err(RpcError::Timeout { secs: 1 })) = result else {
+            panic!("expected a timeout after 1 s, got {result:?}")
+        };
+        assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    }
+
+    #[tokio::test]
+    async fn a_command_within_its_limit_is_unchanged() {
+        let done = async { Ok(std::process::Output { status: Default::default(), stdout: b"7".to_vec(), stderr: vec![] }) };
+        let output = output_within(done, 1).await.expect("finished in time");
+        assert_eq!(output.stdout, b"7");
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_command_is_never_repeated() {
+        let repeats = AtomicUsize::new(0);
+        for kind in [CommandKind::Invoke, CommandKind::Deploy, CommandKind::Info] {
+            let diag = diagnose_with(kind, &RpcError::Timeout { secs: 60 }, || {
+                repeats.fetch_add(1, Ordering::SeqCst);
+                async { Ok(String::new()) }
+            })
+            .await;
+            assert_eq!(diag.class, ErrorClass::Timeout);
+            assert_eq!(diag.retry, RetryNote::NotRetried);
+            assert_eq!(diag.raw, None);
+        }
+        assert_eq!(repeats.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_simulation_repeat_that_times_out_is_a_timeout() {
+        let diag = diagnose_with(CommandKind::Invoke, &silent_failure(), || async {
+            Err(RpcError::Timeout { secs: 60 })
+        })
+        .await;
+        assert_eq!((diag.class, diag.retry), (ErrorClass::Timeout, RetryNote::RetriedNoText));
+        // A silent failure whose simulation repeat prints the 429 line.
+        let diag = diagnose_with(CommandKind::Invoke, &silent_failure(), || async {
+            Err(RpcError::CommandFailed { exit_code: Some(1), stderr: K_RPC_429.to_string() })
+        })
+        .await;
+        assert_eq!((diag.class, diag.retry), (ErrorClass::RateLimited, RetryNote::RetriedFoundText));
+    }
+
     #[test]
     fn reason_codes() {
+        assert_eq!(ErrorClass::Timeout.reason_code(), "rpc_timeout");
+        assert_eq!(ErrorClass::RateLimited.reason_code(), "rpc_rate_limited");
         assert_eq!(ErrorClass::InsufficientTokenBalance.reason_code(), "insufficient_token_balance");
         assert_eq!(ErrorClass::ConstructorMismatch.reason_code(), "constructor_mismatch");
         assert_eq!(ErrorClass::NotAStandardVault.reason_code(), "not_a_standard_vault");

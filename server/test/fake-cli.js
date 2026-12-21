@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// A stand-in for the sep56-vault-guard CLI, for the server tests. It does what
+// the real CLI does at the edges the server sees: it answers --version, writes
+// the --status-file snapshot, prints --output json and exits with the CLI's
+// exit codes. What it prints is chosen by the vault address: the scenario name
+// follows the leading "C" (see `vaultFor` in server.test.js). Nothing here
+// touches a network.
+const fs = require('fs');
+
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  console.log('sep56-vault-guard 0.0.0-fake');
+  process.exit(0);
+}
+
+const value = (flag) => {
+  const at = args.indexOf(flag);
+  return at >= 0 ? args[at + 1] : undefined;
+};
+const vault = value('--vault') || '';
+const statusFile = value('--status-file');
+
+const IDS = [
+  ['total_assets', 'conformance'], ['deposit', 'conformance'], ['mint', 'conformance'],
+  ['withdraw', 'conformance'], ['redeem', 'conformance'], ['convert_to_shares', 'conformance'],
+  ['convert_to_assets', 'conformance'], ['donation_attack', 'security'], ['overflow_protection', 'security'],
+  ['rounding_direction', 'security'], ['access_control_probing', 'security'],
+];
+
+function writeStatus(statuses) {
+  if (!statusFile) return;
+  const checks = IDS.map(([id, group], i) => ({ id, group, status: statuses[i] || 'pending', detail: null }));
+  fs.writeFileSync(statusFile, JSON.stringify({ vault, updated_at_ms: Date.now(), checks }));
+}
+
+// The 11 result rows; `overrides` maps a check id to [status, reason_code].
+function rows(overrides) {
+  return IDS.map(([id, group]) => {
+    const [status, reason_code] = overrides[id] || ['PASS', null];
+    const row = { name: id, category: group, status, detail: `${id}: fake` };
+    if (reason_code) row.reason_code = reason_code;
+    return row;
+  });
+}
+
+function finish(result, code) {
+  const statuses = Array.isArray(result) ? result.map((r) => r.status.toLowerCase()) : [];
+  writeStatus(statuses);
+  process.stdout.write(JSON.stringify(result));
+  process.exit(code);
+}
+
+function preflight(code, extra) {
+  const body = {
+    error: 'preflight_failed',
+    code,
+    problem: `problem for ${code}.`,
+    fix: `fix for ${code}.`,
+    mode: 'testnet',
+    spec: 'SEP-0056 v0.1.2 (Draft)',
+    ...extra,
+  };
+  process.stdout.write(JSON.stringify(body));
+  process.exit(2);
+}
+
+const scenario = vault.slice(1).replace(/A+$/, '');
+writeStatus([]);
+
+switch (scenario) {
+  case 'COMPLETE':
+    finish(rows({ donation_attack: ['FAIL', null] }), 1);
+    break;
+  case 'NETINCONCLUSIVE':
+    finish(rows({
+      deposit: ['INCONCLUSIVE', 'network_error'],
+      mint: ['INCONCLUSIVE', 'rpc_timeout'],
+      withdraw: ['INCONCLUSIVE', 'unclassified_error'],
+    }), 3);
+    break;
+  case 'RATELIMITED':
+    finish(rows({ redeem: ['INCONCLUSIVE', 'rpc_rate_limited'] }), 3);
+    break;
+  case 'UNSUPPORTED':
+    preflight('unsupported_interface', { missing_functions: ['deposit', 'mint'], mismatched_functions: [] });
+    break;
+  case 'NOTCONTRACT':
+    preflight('vault_not_a_contract');
+    break;
+  case 'RPCDOWN':
+    preflight('rpc_unavailable');
+    break;
+  case 'MISMATCH':
+    preflight('network_mismatch');
+    break;
+  case 'NOIDENTITIES':
+    preflight('identities_missing');
+    break;
+  case 'GARBLED':
+    process.stdout.write('this is not JSON');
+    process.stderr.write('x'.repeat(3000));
+    process.exit(101);
+    break;
+  case 'HANG':
+    // Two checks done, the third running; then silence until the server stops
+    // the run. Ends by itself after 20 s so nothing is left behind.
+    writeStatus(['pass', 'pass', 'running']);
+    setTimeout(() => process.exit(0), 20000);
+    break;
+  default:
+    process.stderr.write(`fake CLI: unknown scenario ${scenario}`);
+    process.exit(70);
+}

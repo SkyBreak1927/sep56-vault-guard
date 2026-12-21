@@ -4,6 +4,54 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-21 — Backend error handling (Deliverable 3)
+
+Branch `sow2/backend-errors`, base `dev-sow2` at `f6e0c4a`. Release notes:
+`release-notes-backend.md`. An RPC failure, a timeout or a rate limit is no
+longer reported in the same way as a vault that cannot be checked.
+
+| Item | What was done | Status |
+|---|---|---|
+| Server responses | `GET /api/check/:jobId` keeps `status: "error"` and the old `error` text, and adds the HTTP status, `error_kind`, `retryable` and, for `vault_not_supported`, `preflight`. Map: `vault_not_supported` 200, `network_unavailable` 503, `checker_unavailable` 500, `timeout` 504 (with the partial `checks`), `bad_output` 500 (stderr cut at 2,000 characters). A finished run gains `notice {network_inconclusive}` when the network made rows INCONCLUSIVE | TERBUKTI (server tests; local e2e) |
+| CLI `rpc_unavailable` | New preflight code (exit 2) for an RPC that cannot be reached, does not answer or answers 429; before, `vault_not_a_contract` | TERBUKTI (unit tests; process tests with a local fake RPC) |
+| CLI per-command limit | `AEGIS_COMMAND_TIMEOUT_SECS` (default 60) in `run_stellar`; INCONCLUSIVE `rpc_timeout`; a stopped command is never run again | TERBUKTI (unit tests; process test: limit 2 s, run ended in under 30 s) |
+| CLI `rpc_rate_limited` | Only from the text ``Request rejected `429` ``, captured from Stellar CLI 28.0.0 against a local server that answered 429 | TERBUKTI for the text; a real provider limit BELUM |
+| `render.yaml` | Same values as the Render dashboard (read by Pandebu, 21 Dec 2026): `ALLOWED_ORIGINS` only; `CHECK_TIMEOUT_MS` removed (not set there; code default 280 s) | TERBUKTI (read) |
+| Web | `api.ts` passes the new fields on and has fallback texts for a non-JSON 503 or 504 while polling; nothing is shown in the UI yet. A timeout now hands the partial `checks` to the page, which already applies any `checks` it gets | TERBUKTI (web tests) |
+
+Verification (TERBUKTI, 21 Dec 2026):
+
+- `cargo test -p sep56-vault-guard`: 202 passed (192 unit, 10 process: 7 in
+  `mainnet_cli.rs`, 3 new in `rpc_errors.rs`). `clippy --all-targets`: only the
+  existing warning in `markdown.rs`.
+- Server (`npm test` in `server/`, `node:test`, fake CLI): 13 passed.
+- Web: 110 tests passed (7 new in `api.test.ts`); lint 0 errors, the same 3
+  warnings; `tsc --noEmit` clean.
+- JSON regression, 9 fixtures, before = `f6e0c4a` (fresh, same day), after =
+  `3cd244a`: all identical, expected counts and exit codes.
+- Local e2e, one step at a time, never during the regression (`PORT=4000`,
+  `ALLOWED_ORIGINS=http://localhost:3000`):
+
+| Step | Result |
+|---|---|
+| `GET /health` | 200 `{"status":"ok"}` |
+| Reference Vault, real CLI | 202, then `complete`: 10 PASS, 1 FAIL (`donation_attack`); the status file went `running` → `pass`/`fail` while polling |
+| Same address again while it ran | 429 with the running `jobId` |
+| Celengan (`CCM6TNVN…WD2O`), real CLI | 200 `vault_not_supported`, `retryable: false`, `preflight.code: unsupported_interface`, 16 missing functions |
+| Reference, `CHECK_TIMEOUT_MS=5000` | 504 `timeout`, `retryable: true`, `error: "Check timed out."`, no `checks`: after 5 s the CLI was still in preflight, and the status file is first written after preflight (`main.rs`) |
+| Reference, `CHECK_TIMEOUT_MS=25000` (added to show the partial checks) | 504 `timeout` with `checks`: `total_assets` pass, `deposit` running, the other conformance checks pending, the 4 security checks running |
+| RPC down, fake CLI (`rpc_unavailable`) | 503 `network_unavailable`, `retryable: true` |
+| Rate limit inside a run, fake CLI (`rpc_rate_limited` row) | 200 `complete`, `notice {network_inconclusive: 1}` |
+
+The two stopped Reference runs changed the Reference Vault's state (the
+conformance checks had started); it is a project fixture. No `stellar` process
+was left running afterwards (checked).
+
+Not done (BELUM): the web UI does not show `error_kind`, `retryable`,
+`preflight` or `notice`; the web docs pages do not list the three new codes;
+the Horizon reads have no time limit; an RPC HTTP 503 stays
+`unclassified_error`; nothing is deployed.
+
 ## 2026-12-21 — Vault summary, PR 3 of 8 (Deliverable 1)
 
 Branch `sow2/vault-summary`. Each report opens with a vault summary built only

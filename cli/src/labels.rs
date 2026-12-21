@@ -80,6 +80,14 @@ pub fn reason_message(code: &str) -> &'static str {
              again. Not a finding about the vault."
         }
         "network_error" => "The RPC or network could not be reached. Run again later. Not a finding about the vault.",
+        "rpc_timeout" => {
+            "A call to the RPC got no answer in time and was stopped. It was not sent again. Run \
+             again later. Not a finding about the vault."
+        }
+        "rpc_rate_limited" => {
+            "The RPC refused a call because of too many requests (HTTP 429). Run again later. Not \
+             a finding about the vault."
+        }
         "unclassified_error" => {
             "A call failed for a reason the tool could not classify. Not a finding about the \
              vault. See detail. raw_error holds the error text when the CLI printed any, and is \
@@ -169,6 +177,8 @@ mod tests {
         for (status, code) in [
             (CheckStatus::Inconclusive, "insufficient_token_balance"),
             (CheckStatus::Inconclusive, "network_error"),
+            (CheckStatus::Inconclusive, "rpc_timeout"),
+            (CheckStatus::Inconclusive, "rpc_rate_limited"),
             (CheckStatus::Inconclusive, "unclassified_error"),
             (CheckStatus::NotApplicable, "constructor_mismatch"),
             (CheckStatus::NotApplicable, "not_a_standard_vault"),
@@ -184,8 +194,9 @@ mod tests {
     fn every_code_has_its_own_message_without_raw_text() {
         let codes = [
             "behavior_mismatch", "security_finding", "interface_missing",
-            "insufficient_token_balance", "network_error", "unclassified_error",
-            "constructor_mismatch", "not_a_standard_vault", "token_interface_mismatch",
+            "insufficient_token_balance", "network_error", "rpc_timeout", "rpc_rate_limited",
+            "unclassified_error", "constructor_mismatch", "not_a_standard_vault",
+            "token_interface_mismatch",
         ];
         let messages: Vec<&str> = codes.iter().map(|c| reason_message(c)).collect();
         for (code, m) in codes.iter().zip(&messages) {
@@ -221,8 +232,8 @@ mod tests {
     fn no_message_uses_a_word_the_project_does_not_use() {
         for code in [
             "behavior_mismatch", "security_finding", "interface_missing", "insufficient_token_balance",
-            "network_error", "unclassified_error", "constructor_mismatch", "not_a_standard_vault",
-            "token_interface_mismatch",
+            "network_error", "rpc_timeout", "rpc_rate_limited", "unclassified_error",
+            "constructor_mismatch", "not_a_standard_vault", "token_interface_mismatch",
         ] {
             let m = reason_message(code).to_lowercase();
             for word in ["audit", "certif", "guarantee", "full conformance", "100% sa", "sertifikasi", "menjamin"] {

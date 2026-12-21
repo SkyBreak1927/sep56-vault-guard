@@ -9,10 +9,10 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `2bd8fe5` | Sebelum PR `sow2/vault-summary`. Berisi PR #56–#74. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `f6e0c4a` | Berisi PR #56–#75. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Tidak ada branch `sow2/*` lain di remote dan tidak ada PR terbuka sebelum PR
-`sow2/vault-summary`. Branch lokal lama yang punya commit di luar remote:
+Branch kerja yang terbuka: `sow2/backend-errors` (Tugas C, D3), PR ke
+`dev-sow2`; lihat bagian 2. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -38,12 +38,19 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #72 | `15b8ffd` | Handoff dan `CLAUDE.md` setelah #71. |
 | #73 | `1e93266` | Perbaikan handoff dan jadwal SOW 2 (bagian 11). |
 | #74 | `2bd8fe5` | D2: bagian `## Reasons` di laporan Markdown CLI (kode, pesan, `raw_error` di blok terpisah). |
-| `sow2/vault-summary` | — | D1 PR 3 dari 8: ringkasan vault (`## Vault summary`, `--summary-file`, blok teks). |
+| #75 | `f6e0c4a` | D1 PR 3 dari 8: ringkasan vault (`## Vault summary`, `--summary-file`, blok teks). Koreksi: catatan sebelumnya menyebut branch `sow2/vault-summary` seolah PR belum bernomor; PR-nya #75. |
+| `sow2/backend-errors` | belum di-merge | D3: penguatan backend (kode HTTP, `error_kind`, `retryable`, `preflight`, `notice`; CLI `rpc_unavailable`, `rpc_timeout`, `rpc_rate_limited`, batas waktu per perintah). Catatan rilis: `release-notes-backend.md`. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test -p sep56-vault-guard` | 202 lulus (192 unit, 10 tes proses: 7 `mainnet_cli.rs`, 3 `rpc_errors.rs`) | 21 Des 2026, branch `sow2/backend-errors` |
+| `cargo clippy --all-targets` | hanya warning lama di `markdown.rs` | 21 Des 2026, branch `sow2/backend-errors` |
+| `npm test` (server, `node:test`, CLI palsu) | 13 lulus | 21 Des 2026, branch `sow2/backend-errors` |
+| `npm test` (web) | 110 lulus; lint 0 error, 3 warning lama | 21 Des 2026, branch `sow2/backend-errors` |
+| Regresi 9 fixture (JSON), before `f6e0c4a` segar | kesembilannya identik, jumlah dan exit code sesuai | 21 Des 2026, branch `sow2/backend-errors` |
+| Uji e2e server lokal | lulus per langkah (`changelog.md` 21 Des, "Backend error handling") | 21 Des 2026, branch `sow2/backend-errors` |
 | `cargo test -p sep56-vault-guard` | 187 lulus, 0 gagal (180 unit, 7 tes proses di `cli/tests/mainnet_cli.rs`) | 21 Des 2026, branch `sow2/vault-summary` |
 | `cargo clippy` | 1 warning, di kode tes lama (`markdown.rs`) | 21 Des 2026, branch `sow2/vault-summary` |
 | `npm test` (web) | 103 lulus, 7 file | 21 Des 2026, branch `sow2/vault-summary` |
@@ -81,7 +88,9 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 - Ringkasan vault di status file dan di web UI; field desain lain (name, hash
   Wasm, `max_deposit`, jumlah fungsi SEP-56) belum ada di ringkasan.
 - `behavior_mismatch` dan `interface_missing` hanya lewat unit test.
-- Uji end-to-end server lokal (POST `/api/check`, polling, antrean, `/health`).
+- Uji end-to-end server lokal: TERBUKTI sejak `sow2/backend-errors` (21 Des
+  2026). Antrean dengan dua klien berbeda (`queued`/`position`) tidak diuji di
+  sana; yang diuji 429 untuk alamat yang sama.
 - Web live di `main` dengan keluaran CLI baru.
 - Tampilan `/docs/output` di browser.
 - Hasil checker untuk constructor yang butuh argumen tambahan.
@@ -91,7 +100,7 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
-PR 1 (#67), PR 2 (#71) dan PR 3 (`sow2/vault-summary`) sudah masuk `dev-sow2`. Sejak PR 2, run Mainnet
+PR 1 (#67), PR 2 (#71) dan PR 3 (#75) sudah masuk `dev-sow2`. Sejak PR 2, run Mainnet
 selalu berhenti di preflight dengan exit 2, karena belum ada pemeriksaan yang
 berjalan di Mainnet.
 
@@ -105,11 +114,10 @@ berjalan di Mainnet.
 
 ## 6. Sebelum `dev-sow2` masuk `main`
 
-1. Server meneruskan `unsupported_interface` sebagai status error / HTTP 502
-   (TERBUKTI, dibaca di `server/index.js`). Ini hasil pemeriksaan, bukan
-   kegagalan server. `server/` dan `render.yaml` tidak diubah sampai Pandebu
-   mengirim nilai dashboard Render.
-2. Uji end-to-end server lokal belum dilakukan (BELUM).
+1. Selesai di branch `sow2/backend-errors` (belum di-merge):
+   `unsupported_interface` kini HTTP 200 `vault_not_supported`, bukan 502.
+   `render.yaml` disamakan dengan dashboard Render (hanya `ALLOWED_ORIGINS`).
+2. Uji end-to-end server lokal: TERBUKTI di branch yang sama (21 Des 2026).
 3. Sisa web (`design-wording.md` bagian 7; TERBUKTI, dicatat saat #65):
    - banner "All 11 checks passed" tanpa baris Scope;
    - `findings.ts` masih memakai "stroops" (salah untuk token kustom) dan teks
@@ -149,7 +157,7 @@ berjalan di Mainnet.
 | Item | Keadaan |
 |---|---|
 | Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Desain 7.3 hanya menyebut perbandingan pada 9 fixture; belum ada PR atau format hasil. Daftar enam vault ada di bagian 9. |
-| Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Belum ada desain. Kode sekarang punya timeout job dan rate limit per IP; perilaku terhadap error RPC belum diuji (BELUM). |
+| Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Dikerjakan di `sow2/backend-errors` (PR ke `dev-sow2`, belum di-merge); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web belum menampilkan field baru. |
 | Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
 | Web UI: opsi Mainnet, pemberitahuan baca-saja, ringkasan vault | Ditunda setelah CLI (D11); belum ada desain. |
 | Matriks cakupan publik | Desain menaruhnya di `docs/sow2/`; bentuk publiknya belum ditentukan. |

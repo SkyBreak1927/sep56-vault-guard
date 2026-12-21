@@ -16,15 +16,40 @@ The CLI (`cli/`) is a generic SEP-56 conformance checker, not a tool hardcoded t
 - **Events are not checked.** The checker never reads or verifies the events a vault emits (the SEP-56 `Deposit` and `Withdraw` events included). A vault that emits wrong events, or none, can still PASS every check.
 - All checks are implemented in `cli/src/checks/mod.rs`; the subprocess wrapper around the `stellar` CLI lives in `cli/src/rpc.rs`.
 - **Labels on every result (since SOW 2).** Every row of the JSON and Markdown output carries:
-  - its mode: `testnet`, where the 7 conformance checks change the target's state;
+  - its mode: `testnet`, where the 7 conformance checks change the target's state; `testnet_read_only` or `mainnet_read_only` in the read-only mode below;
   - the SEP-56 draft it was checked against: `SEP-0056 v0.1.2 (Draft)`, as above;
-  - where it ran (`runs_on`): `target` for checks 1–7, `temporary_copy` for checks 8–11.
+  - where it ran (`runs_on`): `target` for checks 1–7, `temporary_copy` for checks 8–11; in the read-only mode, `simulation` for checks 2–5.
 
   Every row that is not a PASS also carries a structured `reason {code, message}`:
   - a FAIL is `behavior_mismatch` (conformance), `security_finding` (security) or `interface_missing`;
   - an INCONCLUSIVE or NOT_APPLICABLE row repeats its `reason_code`.
 
   See `cli/src/labels.rs`. These labels do not change any status or exit code.
+
+## Read-only mode (`--read-only`, and every `--network mainnet` run)
+
+Since SOW 2 (D1, PR 4 of 8). Optional on Testnet with `--read-only`; always on with `--network mainnet`, and no option allows a call that changes state on Mainnet. In this mode no transaction is sent to the target vault: every call to it is a read or a simulation with `--send=no`, which the node runs against the current ledger without writing anything. A simulation does not check signatures, so a simulated call that succeeds does not show that a real signature would be accepted.
+
+| # | Check | Read-only mode | `runs_on` | What is kept | What is dropped |
+|---|---|---|---|---|---|
+| 1 | `total_assets` | read (simulated) | `target` | the whole check | nothing |
+| 2 | `deposit` | `deposit(5,000,000)` simulated from `--depositor` | `simulation` | returned shares = `preview_deposit`; `max_deposit` not smaller than the amount | the `total_assets` and `total_supply` changes |
+| 3 | `mint` | `mint(3,000,000)` simulated from `--depositor` | `simulation` | returned assets = `preview_mint`; `max_mint` not smaller | as 2 |
+| 4 | `withdraw` | `withdraw(2,000,000)` simulated from `--holder` | `simulation` | returned shares = `preview_withdraw`; `max_withdraw` not smaller | as 2 |
+| 5 | `redeem` | `redeem(1,000,000)` simulated from `--holder` | `simulation` | returned assets = `preview_redeem`; `max_redeem` not smaller | as 2 |
+| 6 | `convert_to_shares` | reads (simulated) | `target` | the whole check | nothing |
+| 7 | `convert_to_assets` | reads (simulated) | `target` | the whole check | nothing |
+| 8–11 | security checks | Testnet: unchanged, on a temporary copy; the target's `query_asset` and `decimals` are read with `--send=no`. Mainnet: not run in this version (NOT_APPLICABLE `security_checks_pending`); they are to run on a Testnet copy of the vault's code in a later version | `temporary_copy` | Testnet: the whole check | Mainnet: the whole check |
+
+Inputs: `--depositor <G…>` (holds the underlying asset) and `--holder <G…>` (holds vault shares). On Testnet each defaults to the public address of `alice`; on Mainnet they must be public keys that are not identities in the local key store (`mainnet_address_refused`, exit 2), and checks 1, 6 and 7 are simulated from `--source-address`.
+
+New reason codes, none of them a finding about the vault:
+
+- `missing_input` (INCONCLUSIVE): `--depositor` (checks 2, 3) or `--holder` (checks 4, 5) was not given on Mainnet.
+- `insufficient_shares` (INCONCLUSIVE): the holder's share balance (`balance` on the vault, read as in the #62 balance probe) is below what the simulated `withdraw` or `redeem` needs.
+- `security_checks_pending` (NOT_APPLICABLE): checks 8–11 on Mainnet in this version.
+
+A depositor with too little of the asset gets the existing `insufficient_token_balance`. Exit codes keep their meaning (0, 1, 2, 3). The Markdown report says the mode in its `Mode:` and `Scope:` lines, and the status file (`mode`, `runs_on`) and the summary file (`mode`) carry it too. Without `--read-only` on Testnet nothing changes.
 
 ---
 

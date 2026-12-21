@@ -177,6 +177,21 @@ fn invoke_args(
     quiet: bool,
     simulate_only: bool,
 ) -> Vec<String> {
+    invoke_args_on(&crate::net::testnet_flags(), contract_id, function_name, args, source_account, quiet, simulate_only)
+}
+
+/// [`invoke_args`] on the network that `network` names (`--network testnet`,
+/// or a Mainnet RPC URL and passphrase from `net::mainnet_flags`). With the
+/// Testnet flags the list is exactly the one [`invoke_args`] has always built.
+fn invoke_args_on(
+    network: &[String],
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    source_account: &str,
+    quiet: bool,
+    simulate_only: bool,
+) -> Vec<String> {
     let mut full_args: Vec<String> = vec![
         "contract".to_string(),
         "invoke".to_string(),
@@ -184,9 +199,8 @@ fn invoke_args(
         contract_id.to_string(),
         "--source-account".to_string(),
         source_account.to_string(),
-        "--network".to_string(),
-        "testnet".to_string(),
     ];
+    full_args.extend(network.iter().cloned());
     if quiet {
         full_args.push("--quiet".to_string());
     }
@@ -231,8 +245,11 @@ pub async fn invoke_contract(
 ) -> Result<Value, RpcError> {
     let full_args = invoke_args(contract_id, function_name, args, source_account, true, false);
 
-    let stdout = run_stellar(&full_args).await?;
+    parse_invoke_output(run_stellar(&full_args).await?)
+}
 
+/// The JSON a `stellar contract invoke` printed; empty output is `null`.
+fn parse_invoke_output(stdout: String) -> Result<Value, RpcError> {
     if stdout.is_empty() {
         return Ok(Value::Null);
     }
@@ -241,6 +258,27 @@ pub async fn invoke_contract(
         raw: stdout,
         source,
     })
+}
+
+/// Simulates a contract call: `stellar contract invoke` with `--quiet` and
+/// `--send=no` on `network`, from `source` (a Testnet identity name or a `G…`
+/// public key). The node runs the call against the current ledger and returns
+/// its result; nothing is signed, sent or written. A simulation does not check
+/// signatures, so a successful one does not show that a real signature would
+/// be accepted.
+///
+/// Used by the read-only mode (`--read-only`, and every Mainnet run) for the
+/// calls to the target vault, and meant to be reused by the comparison of
+/// simulated and real results.
+pub async fn simulate_contract(
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    source: &str,
+    network: &[String],
+) -> Result<Value, RpcError> {
+    let full_args = invoke_args_on(network, contract_id, function_name, args, source, true, true);
+    parse_invoke_output(run_stellar(&full_args).await?)
 }
 
 /// Deploys a new instance of an already-uploaded contract (identified by
@@ -667,6 +705,22 @@ pub async fn diagnose_invoke(
     .await
 }
 
+/// [`diagnose_invoke`] for a failed [`simulate_contract`]: the repeat is the
+/// same simulation on the same network, without `--quiet`.
+pub async fn diagnose_simulation(
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    source: &str,
+    network: &[String],
+    err: &RpcError,
+) -> Diagnosis {
+    diagnose_with(CommandKind::Invoke, err, || {
+        run_stellar_owned(invoke_args_on(network, contract_id, function_name, args, source, false, true))
+    })
+    .await
+}
+
 /// [`diagnose_with`] for a failed `stellar contract info hash`; the repeat
 /// runs it without `--quiet`.
 #[allow(dead_code)]
@@ -1026,6 +1080,34 @@ Event log (newest first):
         let separator = full.iter().position(|a| a == "--").unwrap();
         assert!(send < separator, "--send=no must come before the `--` separator");
         assert_eq!(info_hash_args("CID", false).last().unwrap(), "testnet");
+    }
+
+    #[test]
+    fn a_simulation_always_carries_send_no_and_the_given_network() {
+        let args = vec!["--assets".to_string(), "5".to_string()];
+        let source = "GADM7IRJPB5WVSD5CGLEMMWHWUP7TPCX63F75FWXOYU3UWVYHA4LNNF6";
+        let testnet = invoke_args_on(&crate::net::testnet_flags(), "CID", "deposit", &args, source, true, true);
+        assert_eq!(
+            testnet,
+            vec![
+                "contract", "invoke", "--id", "CID", "--source-account", source, "--network",
+                "testnet", "--quiet", "--send=no", "--", "deposit", "--assets", "5",
+            ]
+        );
+        let mainnet = invoke_args_on(&crate::net::mainnet_flags("https://rpc.example.org"), "CID", "deposit", &args, source, true, true);
+        assert_eq!(crate::net::mainnet_policy(&mainnet), Ok(()));
+        assert!(!mainnet.contains(&"testnet".to_string()));
+    }
+
+    #[tokio::test]
+    async fn simulate_contract_sends_only_a_simulation() {
+        testing::install(|_| Ok("\"42\"".to_string()));
+        let source = "GADM7IRJPB5WVSD5CGLEMMWHWUP7TPCX63F75FWXOYU3UWVYHA4LNNF6";
+        let value = simulate_contract("CID", "total_assets", &[], source, &crate::net::mainnet_flags("https://rpc.example.org")).await;
+        assert_eq!(value.unwrap(), Value::String("42".to_string()));
+        let calls = testing::take_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].iter().filter(|a| *a == "--send=no").count(), 1);
     }
 
     // ---- diagnosis ----------------------------------------------------------

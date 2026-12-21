@@ -38,11 +38,19 @@ pub struct CheckStatusEntry {
     /// their shape.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<Reason>,
+    /// Only in a read-only mode: `target`, `simulation` or `temporary_copy`,
+    /// as on the JSON row. Left out otherwise, so a normal run's file keeps
+    /// its shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runs_on: Option<&'static str>,
 }
 
 #[derive(Serialize)]
 struct StatusFile<'a> {
     vault: &'a str,
+    /// Only in a read-only mode (`testnet_read_only`, `mainnet_read_only`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<&'static str>,
     updated_at_ms: u128,
     checks: &'a [CheckStatusEntry],
 }
@@ -71,6 +79,7 @@ const CHECK_ORDER: &[(&str, &str)] = &[
 pub struct StatusReporter {
     path: Option<PathBuf>,
     vault: String,
+    mode: Option<&'static str>,
     entries: Mutex<Vec<CheckStatusEntry>>,
 }
 
@@ -79,7 +88,15 @@ impl StatusReporter {
     /// initial file with all 11 checks present and marked "pending" — so
     /// the very first read by a poller already sees the complete list,
     /// not a partial one that fills in over time.
+    #[cfg(test)]
     pub async fn new(path: Option<PathBuf>, vault: &str) -> Self {
+        Self::with_mode(path, vault, labels::MODE).await
+    }
+
+    /// [`StatusReporter::new`] for a run in `mode`. A read-only mode adds
+    /// `mode` to the file and `runs_on` to every entry.
+    pub async fn with_mode(path: Option<PathBuf>, vault: &str, mode: &'static str) -> Self {
+        let read_only = labels::is_read_only(mode);
         let entries: Vec<CheckStatusEntry> = CHECK_ORDER
             .iter()
             .map(|(id, group)| CheckStatusEntry {
@@ -89,10 +106,12 @@ impl StatusReporter {
                 detail: None,
                 reason_code: None,
                 reason: None,
+                runs_on: read_only.then(|| labels::runs_on_in(mode, id)),
             })
             .collect();
 
-        let reporter = Self { path, vault: vault.to_string(), entries: Mutex::new(entries) };
+        let mode = read_only.then_some(mode);
+        let reporter = Self { path, vault: vault.to_string(), mode, entries: Mutex::new(entries) };
         reporter.flush().await;
         reporter
     }
@@ -139,6 +158,7 @@ impl StatusReporter {
 
         let payload = StatusFile {
             vault: &self.vault,
+            mode: self.mode,
             updated_at_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis())
@@ -194,6 +214,7 @@ mod tests {
             detail: Some("ok".to_string()),
             reason_code,
             reason: None,
+            runs_on: None,
         }
     }
 
@@ -228,6 +249,36 @@ mod tests {
         assert_eq!(find("donation_attack")["reason"]["code"], "security_finding");
         assert!(find("deposit").get("reason").is_none());
         assert!(find("mint").get("reason").is_none(), "pending entries have no reason");
+    }
+
+    #[tokio::test]
+    async fn a_read_only_status_file_carries_the_mode_and_runs_on() {
+        let path = std::env::temp_dir()
+            .join(format!("aegis-status-read-only-test-{}.json", std::process::id()));
+        let reporter = StatusReporter::with_mode(Some(path.clone()), "CVAULT", labels::MODE_MAINNET_READ_ONLY).await;
+        run_tracked(&reporter, "deposit", async {
+            CheckResult::inconclusive("deposit".to_string(), "missing_input", "d".to_string())
+        })
+        .await;
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(parsed["mode"], "mainnet_read_only");
+        let find = |id: &str| parsed["checks"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap().clone();
+        assert_eq!(find("deposit")["runs_on"], "simulation");
+        assert_eq!(find("deposit")["reason"]["code"], "missing_input");
+        assert_eq!(find("total_assets")["runs_on"], "target");
+        assert_eq!(find("donation_attack")["runs_on"], "temporary_copy");
+
+        // A normal run's file has neither.
+        let normal = std::env::temp_dir()
+            .join(format!("aegis-status-normal-test-{}.json", std::process::id()));
+        let _reporter = StatusReporter::new(Some(normal.clone()), "CVAULT").await;
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&normal).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&normal);
+        assert!(parsed.get("mode").is_none());
+        assert!(parsed["checks"][1].get("runs_on").is_none());
     }
 
     #[test]

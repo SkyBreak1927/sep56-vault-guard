@@ -10,7 +10,7 @@
 
 use crate::category_for;
 use crate::checks::{CheckResult, CheckStatus};
-use crate::labels::{self, MODE, SPEC_REFERENCE};
+use crate::labels::{self, SPEC_REFERENCE};
 use crate::preflight::{PreflightError, UNSUPPORTED_INTERFACE};
 use crate::summary::VaultSummary;
 
@@ -25,12 +25,42 @@ const SCOPE_LINE: &str = "- Scope: checks 7 core SEP-56 functions and four basic
     on Testnet. Events are not checked. A result describes the scenarios that were run; it is \
     not a statement that the vault is safe or correct.";
 
+/// The `Mode:` line of a Testnet `--read-only` run.
+const TESTNET_READ_ONLY_MODE_LINE: &str = "- Mode: Testnet read-only. No transaction is sent to the \
+    target vault: it is read, and deposit, mint, withdraw and redeem are simulated on it with \
+    --send=no; a simulation does not check signatures. The 4 security checks send transactions \
+    to a temporary copy only; the target is only read.";
+
+/// The `Scope:` line of a Testnet `--read-only` run.
+const TESTNET_READ_ONLY_SCOPE_LINE: &str = "- Scope: checks 7 core SEP-56 functions and four \
+    basic security risks, on Testnet in read-only mode. Deposit, mint, withdraw and redeem are \
+    simulated, not executed, so their effect on total_assets and total_supply is not checked. \
+    Events are not checked. A result describes the scenarios that were run; it is not a \
+    statement that the vault is safe or correct.";
+
+/// The `Scope:` line of a Mainnet run.
+const MAINNET_SCOPE_LINE: &str = "- Scope: checks 7 core SEP-56 functions and four basic security \
+    risks. On Mainnet, deposit, mint, withdraw and redeem are simulated, not executed, so their \
+    effect on total_assets and total_supply is not checked. The 4 security checks are to run on a \
+    copy of the vault's code deployed on Testnet, not on the Mainnet instance; this version does \
+    not run them yet. Events are not checked. A result describes the scenarios that were run; it \
+    is not a statement that the vault is safe or correct.";
+
+/// The `Scope:` line for a mode.
+fn scope_line(mode: &str) -> &'static str {
+    match mode {
+        labels::MODE_TESTNET_READ_ONLY => TESTNET_READ_ONLY_SCOPE_LINE,
+        labels::MODE_MAINNET_READ_ONLY => MAINNET_SCOPE_LINE,
+        _ => SCOPE_LINE,
+    }
+}
+
 /// `runs_on` as the report's readers see it.
-fn runs_on_text(check_name: &str) -> &'static str {
-    if labels::runs_on(check_name) == labels::RUNS_ON_TEMPORARY_COPY {
-        "temporary copy"
-    } else {
-        "target vault"
+fn runs_on_text(mode: &str, check_name: &str) -> &'static str {
+    match labels::runs_on_in(mode, check_name) {
+        labels::RUNS_ON_TEMPORARY_COPY => "temporary copy",
+        labels::RUNS_ON_SIMULATION => "simulation",
+        _ => "target vault",
     }
 }
 
@@ -46,6 +76,9 @@ pub struct RunInfo<'a> {
     pub completed_ms: u64,
     /// The vault summary read before the checks, when it was read.
     pub summary: Option<&'a VaultSummary>,
+    /// The run mode (`labels::MODE`, `MODE_TESTNET_READ_ONLY`,
+    /// `MODE_MAINNET_READ_ONLY`).
+    pub mode: &'static str,
 }
 
 /// The `## Vault summary` section: a two-column table. Empty without a summary.
@@ -178,8 +211,8 @@ pub fn run_report(info: &RunInfo<'_>, results: &[CheckResult]) -> String {
     let all: Vec<&CheckResult> = results.iter().collect();
     let counts = count(&all);
 
-    let mut lines = header(info.vault, info.cli_version);
-    lines.push(SCOPE_LINE.to_string());
+    let mut lines = header(info.vault, info.cli_version, info.mode);
+    lines.push(scope_line(info.mode).to_string());
     lines.push(format!("- Started: {}", iso_utc(info.started_ms)));
     lines.push(format!("- Completed: {}", iso_utc(info.completed_ms)));
     let elapsed_ms = info.completed_ms.saturating_sub(info.started_ms);
@@ -205,11 +238,12 @@ pub fn run_report(info: &RunInfo<'_>, results: &[CheckResult]) -> String {
             // Numbered in the fixed check order, as in the web report.
             let number = results.iter().position(|r| std::ptr::eq(r, *result)).map_or(0, |i| i + 1);
             lines.push(format!(
-                "| {number:02} | {} | {} | {MODE} | {} | {} | {} |",
+                "| {number:02} | {} | {} | {} | {} | {} | {} |",
                 code_span(&result.name),
                 result.status.as_report_str(),
+                escape(info.mode),
                 escape(SPEC_REFERENCE),
-                runs_on_text(&result.name),
+                runs_on_text(info.mode, &result.name),
                 escape(&result.detail)
             ));
         }
@@ -272,16 +306,7 @@ pub fn preflight_report(
     failure: &PreflightError,
     summary: Option<&VaultSummary>,
 ) -> String {
-    let mut lines = header(vault, cli_version);
-    if failure.mode == labels::MODE_MAINNET_READ_ONLY {
-        for line in &mut lines {
-            if line.starts_with("- Network:") {
-                *line = "- Network: Mainnet (read only)".to_string();
-            } else if line.starts_with("- Mode:") {
-                *line = MAINNET_MODE_LINE.to_string();
-            }
-        }
-    }
+    let mut lines = header(vault, cli_version, failure.mode);
     lines.push(format!("- Result: {}, no checks were run", failure.headline()));
     lines.push(String::new());
     lines.extend(summary_lines(summary));
@@ -330,16 +355,23 @@ pub fn preflight_report(
 
 /// The title and the list lines both reports start with.
 /// The `Mode:` line of a Mainnet report.
-const MAINNET_MODE_LINE: &str = "- Mode: Mainnet read-only. Calls on Mainnet are reads, or simulations \
-                                  with --send=no; nothing is signed or sent.";
+const MAINNET_MODE_LINE: &str = "- Mode: Mainnet read-only. No transaction is sent to Mainnet and \
+    no key is used. Calls on Mainnet are reads, or simulations with --send=no: deposit, mint, \
+    withdraw and redeem are simulated on the Mainnet vault, and a simulation does not check \
+    signatures.";
 
-fn header(vault: &str, cli_version: &str) -> Vec<String> {
+fn header(vault: &str, cli_version: &str, mode: &str) -> Vec<String> {
+    let (network, mode_line) = match mode {
+        labels::MODE_MAINNET_READ_ONLY => ("- Network: Mainnet (read only)", MAINNET_MODE_LINE),
+        labels::MODE_TESTNET_READ_ONLY => ("- Network: testnet", TESTNET_READ_ONLY_MODE_LINE),
+        _ => ("- Network: testnet", MODE_LINE),
+    };
     vec![
         TITLE.to_string(),
         String::new(),
         format!("- Vault: {}", code_span(vault)),
-        "- Network: testnet".to_string(),
-        MODE_LINE.to_string(),
+        network.to_string(),
+        mode_line.to_string(),
         format!("- Spec: {SPEC_REFERENCE}"),
         format!("- Checker: sep56-vault-guard {}", escape(cli_version)),
     ]
@@ -376,7 +408,7 @@ mod tests {
     }
 
     fn info() -> RunInfo<'static> {
-        RunInfo { vault: VAULT, cli_version: "0.4.0", started_ms: 1_760_000_000_000, completed_ms: 1_760_000_061_400, summary: None }
+        RunInfo { vault: VAULT, cli_version: "0.4.0", started_ms: 1_760_000_000_000, completed_ms: 1_760_000_061_400, summary: None, mode: labels::MODE }
     }
 
     #[test]
@@ -658,6 +690,7 @@ mod tests {
         VaultSummary {
             vault: VAULT.to_string(),
             network,
+            mode: if network == "testnet" { "testnet" } else { "mainnet_read_only" },
             underlying_asset: Some("CCNIPWVKCN225GVSFC77LBI6Y4TZLQRR3LUTS7JLGBXED3Y2PMDI6SSG".to_string()),
             asset_symbol: None,
             asset_decimals: Some(7),
@@ -702,7 +735,7 @@ mod tests {
     fn a_mainnet_preflight_report_can_carry_the_summary() {
         let failure = PreflightError {
             error: "preflight_failed",
-            code: "mainnet_checks_not_available",
+            code: "rpc_unavailable",
             problem: "preflight passed".to_string(),
             fix: "Run on Testnet.".to_string(),
             missing_functions: Vec::new(),
@@ -716,6 +749,40 @@ mod tests {
         assert!(at < report.find("## Error").unwrap());
         assert!(report.contains("Read with simulated calls (--send=no); nothing was signed or sent."));
         assert!(report.contains("- Network: Mainnet (read only)"));
+    }
+
+    #[test]
+    fn a_read_only_report_names_its_mode_and_the_simulated_rows() {
+        for (mode, network, mode_line) in [
+            (labels::MODE_TESTNET_READ_ONLY, "- Network: testnet", TESTNET_READ_ONLY_MODE_LINE),
+            (labels::MODE_MAINNET_READ_ONLY, "- Network: Mainnet (read only)", MAINNET_MODE_LINE),
+        ] {
+            let summary = sample_summary(if mode == labels::MODE_MAINNET_READ_ONLY { "mainnet" } else { "testnet" });
+            let info = RunInfo { mode, summary: Some(&summary), ..info() };
+            let report = run_report(&info, &all_with(CheckStatus::Pass));
+            assert!(report.lines().any(|l| l == network), "{report}");
+            assert!(report.lines().any(|l| l == mode_line), "{report}");
+            assert!(report.lines().any(|l| l == scope_line(mode)), "{report}");
+            assert!(report.find("## Vault summary").unwrap() < report.find("## Core function checks").unwrap());
+            let escaped = escape(mode);
+            for (n, name, runs_on) in [
+                ("01", "total_assets", "target vault"),
+                ("02", "deposit", "simulation"),
+                ("05", "redeem", "simulation"),
+                ("08", "donation_attack", "temporary copy"),
+            ] {
+                let row = format!("| {n} | `{name}` | PASS | {escaped} | SEP-0056 v0.1.2 (Draft) | {runs_on} | d |");
+                assert!(report.lines().any(|l| l == row), "missing row: {row}\n{report}");
+            }
+            assert!(!report.contains(SCOPE_LINE));
+            assert!(!report.contains("checks send real transactions"));
+        }
+    }
+
+    #[test]
+    fn mainnet_scope_says_the_security_checks_are_not_run_on_the_mainnet_instance() {
+        assert!(MAINNET_SCOPE_LINE.contains("not on the Mainnet instance"));
+        assert!(MAINNET_SCOPE_LINE.starts_with("- Scope: checks 7 core SEP-56 functions and four basic security risks."));
     }
 
     #[test]

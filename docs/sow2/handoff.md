@@ -9,10 +9,10 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `f6e0c4a` | Berisi PR #56–#75. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `367a920` | Berisi PR #56–#76. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/backend-errors` (Tugas C, D3), PR ke
-`dev-sow2`; lihat bagian 2. Branch lokal lama yang punya commit di luar remote:
+Branch kerja yang terbuka: `sow2/read-only` (D1 PR 4), PR ke `dev-sow2`;
+lihat bagian 2. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -39,12 +39,17 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #73 | `1e93266` | Perbaikan handoff dan jadwal SOW 2 (bagian 11). |
 | #74 | `2bd8fe5` | D2: bagian `## Reasons` di laporan Markdown CLI (kode, pesan, `raw_error` di blok terpisah). |
 | #75 | `f6e0c4a` | D1 PR 3 dari 8: ringkasan vault (`## Vault summary`, `--summary-file`, blok teks). Koreksi: catatan sebelumnya menyebut branch `sow2/vault-summary` seolah PR belum bernomor; PR-nya #75. |
-| `sow2/backend-errors` | belum di-merge | D3: penguatan backend (kode HTTP, `error_kind`, `retryable`, `preflight`, `notice`; CLI `rpc_unavailable`, `rpc_timeout`, `rpc_rate_limited`, batas waktu per perintah). Catatan rilis: `release-notes-backend.md`. |
+| #76 | `367a920` | D3: penguatan backend (kode HTTP, `error_kind`, `retryable`, `preflight`, `notice`; CLI `rpc_unavailable`, `rpc_timeout`, `rpc_rate_limited`, batas waktu per perintah). Catatan rilis: `release-notes-backend.md`. |
+| `sow2/read-only` | belum di-merge | D1 PR 4 dari 8: `--read-only` (Testnet opsional, Mainnet selalu), `--depositor`/`--holder`, pemeriksaan 2–5 disimulasikan, `missing_input`, `insufficient_shares`, `security_checks_pending`; run Mainnet kini menjalankan pemeriksaan baca-saja setelah preflight. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test -p sep56-vault-guard` | 218 lulus (207 unit, 11 tes proses: 8 `mainnet_cli.rs`, 3 `rpc_errors.rs`); clippy hanya warning lama | 21 Des 2026, branch `sow2/read-only` |
+| Web 110 lulus, lint 0 error; server 13 lulus | tidak diubah | 21 Des 2026, branch `sow2/read-only` |
+| Regresi 9 fixture (JSON), tanpa flag, before `367a920` segar | kesembilannya identik, jumlah dan exit code sesuai | 21 Des 2026, branch `sow2/read-only` |
+| `--read-only` pada 9 fixture dengan `--command-log` | total_assets dan total_supply sama sebelum/sesudah di kesembilannya; 0 invoke ke target tanpa `--send=no` (tabel di `changelog.md`) | 21 Des 2026, branch `sow2/read-only` |
 | `cargo test -p sep56-vault-guard` | 202 lulus (192 unit, 10 tes proses: 7 `mainnet_cli.rs`, 3 `rpc_errors.rs`) | 21 Des 2026, branch `sow2/backend-errors` |
 | `cargo clippy --all-targets` | hanya warning lama di `markdown.rs` | 21 Des 2026, branch `sow2/backend-errors` |
 | `npm test` (server, `node:test`, CLI palsu) | 13 lulus | 21 Des 2026, branch `sow2/backend-errors` |
@@ -73,8 +78,14 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 4. Yang BELUM terbukti
 
-- Run Mainnet yang lolos seluruh preflight (`mainnet_checks_not_available`),
-  dan ringkasan vault yang dibaca di Mainnet, hanya terbukti lewat unit test. Run nyata (bagian 3) berhenti lebih awal
+- Run Mainnet yang lolos seluruh preflight lalu menjalankan pemeriksaan
+  baca-saja (sejak `sow2/read-only`), dan ringkasan vault yang dibaca di
+  Mainnet, hanya terbukti lewat unit test. Run nyata 21 Des 2026 ke
+  `CDXELK3C…O4IF`: `unsupported_interface`, exit 2, satu `invoke` dengan
+  `--send=no`.
+- `missing_input` dan `security_checks_pending` belum muncul di run nyata.
+- `CLAUDE.md` masih menulis bahwa Mainnet selalu berhenti setelah preflight
+  (`mainnet_checks_not_available`); belum diperbarui di PR ini. Run nyata (bagian 3) berhenti lebih awal
   karena targetnya bukan vault SEP-56.
 - Simulasi fungsi vault SEP-56 di Mainnet, dan salinan Testnet dari WASM vault
   Mainnet yang punya argumen constructor.
@@ -100,13 +111,14 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
-PR 1 (#67), PR 2 (#71) dan PR 3 (#75) sudah masuk `dev-sow2`. Sejak PR 2, run Mainnet
-selalu berhenti di preflight dengan exit 2, karena belum ada pemeriksaan yang
-berjalan di Mainnet.
+PR 1 (#67), PR 2 (#71) dan PR 3 (#75) sudah masuk `dev-sow2`. PR 4 ada di
+branch `sow2/read-only` (belum di-merge): run Mainnet menjalankan pemeriksaan
+baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
+`security_checks_pending` sampai PR 7.
 
 | PR | Isi |
 |---|---|
-| 4 | `--read-only` (juga di Testnet), simulasi pemeriksaan 2–5, `missing_input`, `insufficient_shares`, teks `Mode:` / `Scope:` Mainnet. |
+| 4 | Selesai di `sow2/read-only` (belum di-merge). |
 | 5 | F1 + F2: argumen constructor yang hilang atau salah tipe dilaporkan dengan teks CLI. |
 | 6 | F4: constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan. |
 | 7 | 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |

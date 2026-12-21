@@ -4,6 +4,63 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-21 — Read-only mode, PR 4 of 8 (Deliverable 1)
+
+Branch `sow2/read-only`, base `dev-sow2` at `367a920`. Design:
+`design-mainnet-readonly.md` sections 3.2, 4, 5. Decisions of Pandebu (final,
+21 Dec 2026) as listed in the task.
+
+| Item | What was done | Status |
+|---|---|---|
+| `--read-only` | Optional on Testnet; always on with `--network mainnet`. No option allows a state-changing call on Mainnet | TERBUKTI (unit and process tests) |
+| `--depositor`, `--holder` | Public keys (`G…`). Testnet: default the public address of `alice`; refused without `--read-only`. Mainnet: optional, refused when not a public key or when equal to a local identity (`mainnet_address_refused`, D6) | TERBUKTI (unit and process tests) |
+| `rpc::simulate_contract` | `invoke_args(…, quiet = true, simulate_only = true)` on any network (`invoke_args_on`); a failure is diagnosed by repeating it as a simulation on the same network. The Testnet argument lists of the normal run are unchanged (existing tests) | TERBUKTI (unit tests) |
+| Checks 1, 6, 7 | Unchanged, every call simulated (`Caller::Simulate`) | TERBUKTI |
+| Checks 2–5 | Simulated with `--send=no`; kept: result = `preview_*`, `max_*` not smaller; dropped: `total_assets` / `total_supply` deltas. `runs_on: simulation` | TERBUKTI (unit tests; 9 Testnet fixtures) |
+| New codes | `missing_input` (INCONCLUSIVE), `insufficient_shares` (INCONCLUSIVE, from `balance` on the vault, as #62), `security_checks_pending` (NOT_APPLICABLE, Mainnet checks 8–11) | TERBUKTI (unit tests); `missing_input` and `security_checks_pending` not seen in a real run (BELUM) |
+| Security checks, Testnet `--read-only` | Run on the temporary copy as before; the target's `query_asset` / `decimals` reads now carry `--send=no` | TERBUKTI (unit test; command logs of 9 fixtures) |
+| Mainnet | After preflight and the summary, the read-only checks run; `mainnet_checks_not_available` is gone. Exit codes 0/1/2/3 as before | TERBUKTI in unit tests only; a real run past preflight BELUM (no SEP-56 vault on Mainnet) |
+| Labels | `mode` `testnet_read_only` / `mainnet_read_only` on JSON rows, Markdown table, summary file (`mode`, also `testnet` in a normal run), status file (`mode` and per-entry `runs_on`, only in a read-only mode). New `Mode:` / `Scope:` texts | TERBUKTI (unit tests) |
+
+Verification (21 Dec 2026):
+
+- `cargo test -p sep56-vault-guard`: 218 passed (207 unit, 11 process: 8 in
+  `mainnet_cli.rs`, 3 in `rpc_errors.rs`). `clippy --all-targets`: only the
+  existing warning in `markdown.rs`. TERBUKTI.
+- Web: 110 tests passed; lint 0 errors, the same 3 warnings. Server: 13 passed.
+  Neither was changed. TERBUKTI.
+- JSON regression, 9 fixtures, no flag, before = `367a920` (fresh, same day),
+  after = `9b8e98b`: all identical, expected counts and exit codes. TERBUKTI.
+- `--read-only` on the 9 fixtures with `--command-log` (Testnet, one after the
+  other). TERBUKTI:
+
+| Fixture | total_assets before = after | total_supply before = after | Exit | P/F/I | Invokes to target | without `--send=no` | Deploys (copies) | Copy writes |
+|---|---|---|---|---|---|---|---|---|
+| reference | 718501000 = | 718501000 = | 1 | 10/1/0 | 36 | 0 | 4 | 21 |
+| demo | 503000001 = | 503000001 = | 1 | 10/1/0 | 36 | 0 | 4 | 21 |
+| vault-a | 105000070 = | 105000070000000 = | 1 | 10/1/0 | 36 | 0 | 4 | 21 |
+| vault-b | 161000000 = | 161000000 = | 1 | 9/2/0 | 36 | 0 | 4 | 21 |
+| hardened | 120079960 = | 120199899618 = | 1 | 10/1/0 | 36 | 0 | 4 | 21 |
+| blind | 82059000 = | 82059000000 = | 1 | 9/1/1 | 38 | 0 | 4 | 21 |
+| positive-control | 117000039 = | 11699990735857688 = | 0 | 11/0/0 | 36 | 0 | 4 | 21 |
+| reverting-max | 0 = | 0 = | 1 | 6/1/4 | 32 | 0 | 4 | 21 |
+| sep41-names | 72000023 = | 7199995435046032 = | 0 | 11/0/0 | 36 | 0 | 4 | 21 |
+
+  Blind: `deposit` INCONCLUSIVE `insufficient_token_balance` (`alice` held
+  3,996,000 Blind after the regression, the simulation needs 5,000,000; no
+  top-up was made for `alice`). Reverting Max: `deposit`/`mint`
+  `unclassified_error` (its `max_*` revert), `withdraw`/`redeem`
+  `insufficient_shares` (total supply 0). The FAIL rows are the same security
+  findings as in a normal run. The four deploys and the copy writes are the
+  temporary copies of the security checks. Files:
+  `sep56-binaries/readonly-9b8e98b-20261221/` (outside the repo).
+- Mainnet read only against `CDXELK3C…O4IF` (`https://mainnet.sorobanrpc.com`,
+  a random public address that is not a local identity, also given as
+  `--depositor`/`--holder`): `unsupported_interface`, exit 2, 15 commands, all
+  allowed by the gate, one `invoke` (with `--send=no`), no deploy, upload or
+  `tx`. Horizon gives 404 for the address before and after. TERBUKTI. A run
+  that gets past preflight on Mainnet: BELUM.
+
 ## 2026-12-21 — Backend error handling (Deliverable 3)
 
 Branch `sow2/backend-errors`, base `dev-sow2` at `f6e0c4a`. Release notes:

@@ -17,6 +17,16 @@ pub const MODE: &str = "testnet";
 /// `mode` of a Mainnet run: reads and simulations only.
 pub const MODE_MAINNET_READ_ONLY: &str = "mainnet_read_only";
 
+/// `mode` of a Testnet run with `--read-only`: the target vault is only read
+/// and simulated; the 4 security checks still send transactions, to their
+/// temporary copies only.
+pub const MODE_TESTNET_READ_ONLY: &str = "testnet_read_only";
+
+/// Whether `mode` is one of the two read-only modes.
+pub fn is_read_only(mode: &str) -> bool {
+    mode == MODE_TESTNET_READ_ONLY || mode == MODE_MAINNET_READ_ONLY
+}
+
 /// The SEP-56 text the checks were written against. Keep in step with
 /// VAULT_CHECKS.md and `SPEC_REFERENCE` in `web/src/lib/report.ts`.
 pub const SPEC_REFERENCE: &str = "SEP-0056 v0.1.2 (Draft)";
@@ -25,6 +35,12 @@ pub const SPEC_REFERENCE: &str = "SEP-0056 v0.1.2 (Draft)";
 pub const RUNS_ON_TARGET: &str = "target";
 /// `runs_on` for the 4 security checks: they deploy and use a temporary copy.
 pub const RUNS_ON_TEMPORARY_COPY: &str = "temporary_copy";
+/// `runs_on` for deposit, mint, withdraw and redeem in a read-only mode: the
+/// call is simulated on the target with `--send=no`, not executed.
+pub const RUNS_ON_SIMULATION: &str = "simulation";
+
+/// The 4 conformance checks that call a write function.
+const WRITE_CHECKS: [&str; 4] = ["deposit", "mint", "withdraw", "redeem"];
 
 /// `reason.code` of a FAIL caused by a SEP-56 function the vault does not
 /// declare (only reachable when the preflight spec could not be read).
@@ -49,6 +65,16 @@ pub fn runs_on(check_name: &str) -> &'static str {
         RUNS_ON_TEMPORARY_COPY
     } else {
         RUNS_ON_TARGET
+    }
+}
+
+/// [`runs_on`] in a given mode: in a read-only mode the 4 checks that call a
+/// write function run as a `simulation`; every other row is as [`runs_on`].
+pub fn runs_on_in(mode: &str, check_name: &str) -> &'static str {
+    if is_read_only(mode) && WRITE_CHECKS.contains(&check_name) {
+        RUNS_ON_SIMULATION
+    } else {
+        runs_on(check_name)
     }
 }
 
@@ -101,6 +127,18 @@ pub fn reason_message(code: &str) -> &'static str {
         "not_a_standard_vault" => {
             "The vault does not expose what this check needs (query_asset, decimals, or Wasm code \
              of its own). Not a finding about the vault."
+        }
+        "missing_input" => {
+            "This check needs a public address (--depositor or --holder) to simulate from, and \
+             none was given. Not a finding about the vault."
+        }
+        "insufficient_shares" => {
+            "The holder holds fewer vault shares than the simulated withdraw or redeem needs. \
+             Pass --holder with an address that holds more. Not a finding about the vault."
+        }
+        "security_checks_pending" => {
+            "On Mainnet, this check runs on a temporary Testnet copy of the vault's code in a \
+             later version; it was not run in this one. Not a finding about the vault."
         }
         "token_interface_mismatch" => {
             "approve or allowance cannot be called by this check. It needs approve(address, \

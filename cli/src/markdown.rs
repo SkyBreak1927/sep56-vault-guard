@@ -12,6 +12,7 @@ use crate::category_for;
 use crate::checks::{CheckResult, CheckStatus};
 use crate::labels::{self, MODE, SPEC_REFERENCE};
 use crate::preflight::{PreflightError, UNSUPPORTED_INTERFACE};
+use crate::summary::VaultSummary;
 
 /// The header line explaining the mode. Testnet is the only mode today.
 const MODE_LINE: &str = "- Mode: Testnet. The 7 conformance checks send real transactions to the \
@@ -43,6 +44,29 @@ pub struct RunInfo<'a> {
     pub started_ms: u64,
     /// Unix time in milliseconds, taken once every check has finished.
     pub completed_ms: u64,
+    /// The vault summary read before the checks, when it was read.
+    pub summary: Option<&'a VaultSummary>,
+}
+
+/// The `## Vault summary` section: a two-column table. Empty without a summary.
+fn summary_lines(summary: Option<&VaultSummary>) -> Vec<String> {
+    let Some(summary) = summary else { return Vec::new() };
+    let mut lines = vec!["## Vault summary".to_string(), String::new()];
+    let note = if summary.network == "testnet" {
+        "Read with simulated calls before the checks ran, so these are the values at the start of the run."
+    } else {
+        "Read with simulated calls (--send=no); nothing was signed or sent."
+    };
+    lines.push(note.to_string());
+    lines.push(String::new());
+    lines.push("| Field | Value |".to_string());
+    lines.push("|---|---|".to_string());
+    for (label, value) in crate::summary::rows(summary) {
+        let cell = if label == "Underlying asset" && summary.underlying_asset.is_some() { code_span(&value) } else { escape(&value) };
+        lines.push(format!("| {label} | {cell} |"));
+    }
+    lines.push(String::new());
+    lines
 }
 
 /// Backslash-escapes the characters Markdown would otherwise act on, and puts
@@ -170,6 +194,7 @@ pub fn run_report(info: &RunInfo<'_>, results: &[CheckResult]) -> String {
         lines.push(format!("- Not applicable: {}", counts.not_applicable));
     }
     lines.push(String::new());
+    lines.extend(summary_lines(info.summary));
 
     for (title, members) in [("Core function checks", &conformance), ("Basic security checks", &security)] {
         lines.push(format!("## {title}"));
@@ -241,7 +266,12 @@ fn reason_lines(results: &[CheckResult]) -> Vec<String> {
 
 /// The report when a prerequisite is missing and no check ran: the same
 /// information as the `{error, code, problem, fix}` object of `--output json`.
-pub fn preflight_report(vault: &str, cli_version: &str, failure: &PreflightError) -> String {
+pub fn preflight_report(
+    vault: &str,
+    cli_version: &str,
+    failure: &PreflightError,
+    summary: Option<&VaultSummary>,
+) -> String {
     let mut lines = header(vault, cli_version);
     if failure.mode == labels::MODE_MAINNET_READ_ONLY {
         for line in &mut lines {
@@ -254,6 +284,7 @@ pub fn preflight_report(vault: &str, cli_version: &str, failure: &PreflightError
     }
     lines.push(format!("- Result: {}, no checks were run", failure.headline()));
     lines.push(String::new());
+    lines.extend(summary_lines(summary));
     lines.push("## Error".to_string());
     lines.push(String::new());
     lines.push(format!("- Error: {}", code_span(failure.error)));
@@ -345,7 +376,7 @@ mod tests {
     }
 
     fn info() -> RunInfo<'static> {
-        RunInfo { vault: VAULT, cli_version: "0.4.0", started_ms: 1_760_000_000_000, completed_ms: 1_760_000_061_400 }
+        RunInfo { vault: VAULT, cli_version: "0.4.0", started_ms: 1_760_000_000_000, completed_ms: 1_760_000_061_400, summary: None }
     }
 
     #[test]
@@ -478,7 +509,7 @@ mod tests {
             mode: "testnet",
             spec: "SEP-0056 v0.1.2 (Draft)",
         };
-        let report = preflight_report(VAULT, "0.4.0", &failure);
+        let report = preflight_report(VAULT, "0.4.0", &failure, None);
         assert!(report.starts_with("# Aegis Vault — SEP-56 Check Report\n\n"));
         for line in [
             "- Vault: `CAMDXP2QABDOUMU6F6WPQ5HVKVXCD4MOWPLBZF4KHIBXAD7NT3AGYTNF`",
@@ -515,7 +546,7 @@ mod tests {
             mode: "testnet",
             spec: "SEP-0056 v0.1.2 (Draft)",
         };
-        let report = preflight_report(VAULT, "0.5.0", &failure);
+        let report = preflight_report(VAULT, "0.5.0", &failure, None);
         for line in [
             "- Result: Unsupported interface, no checks were run",
             "- Code: `unsupported_interface`",
@@ -613,11 +644,78 @@ mod tests {
             mode: "testnet",
             spec: "SEP-0056 v0.1.2 (Draft)",
         };
-        let report = preflight_report(VAULT, "0.5.0", &failure);
+        let report = preflight_report(VAULT, "0.5.0", &failure, None);
         assert!(report.contains("- Code: `unsupported_interface`"));
         assert!(report.contains("CABC does not have the SEP-56 vault interface this tool checks."));
         assert!(!report.contains("## Reasons"));
         assert!(!report.contains("Raw error"));
+    }
+
+    fn sample_summary(network: &'static str) -> VaultSummary {
+        use crate::summary::Amount;
+        let mut unavailable = std::collections::BTreeMap::new();
+        unavailable.insert("asset_symbol", "`symbol` on the underlying asset could not be read (network_error)".to_string());
+        VaultSummary {
+            vault: VAULT.to_string(),
+            network,
+            underlying_asset: Some("CCNIPWVKCN225GVSFC77LBI6Y4TZLQRR3LUTS7JLGBXED3Y2PMDI6SSG".to_string()),
+            asset_symbol: None,
+            asset_decimals: Some(7),
+            vault_decimals: Some(10),
+            total_assets: Some(Amount { raw: "40031000".into(), formatted: Some("4.0031000".into()) }),
+            total_supply: Some(Amount { raw: "40031000000".into(), formatted: Some("4.0031000000".into()) }),
+            share_price: Some(Amount { raw: "10000000".into(), formatted: Some("1.0000000".into()) }),
+            unavailable,
+        }
+    }
+
+    #[test]
+    fn a_run_report_opens_with_the_vault_summary() {
+        let summary = sample_summary("testnet");
+        let info = RunInfo { summary: Some(&summary), ..info() };
+        let report = run_report(&info, &all_with(CheckStatus::Pass));
+        let at = report.find("## Vault summary").unwrap();
+        assert!(at < report.find("## Core function checks").unwrap());
+        assert!(at > report.find("- Result:").unwrap());
+        for line in [
+            "Read with simulated calls before the checks ran, so these are the values at the start of the run.",
+            "| Field | Value |",
+            "| Underlying asset | `CCNIPWVKCN225GVSFC77LBI6Y4TZLQRR3LUTS7JLGBXED3Y2PMDI6SSG` |",
+            "| Asset symbol | unavailable: \\`symbol\\` on the underlying asset could not be read (network\\_error) |",
+            "| Asset decimals | 7 |",
+            "| Vault decimals | 10 |",
+            "| Total assets | 4.0031000 (raw 40031000) |",
+            "| Total supply (shares) | 4.0031000000 (raw 40031000000) |",
+            "| Share price (assets per 1 share) | 1.0000000 (raw 10000000) |",
+        ] {
+            assert!(report.lines().any(|l| l == line), "missing line: {line}\n{report}");
+        }
+    }
+
+    #[test]
+    fn without_a_summary_the_report_is_unchanged() {
+        let report = run_report(&info(), &all_with(CheckStatus::Pass));
+        assert!(!report.contains("## Vault summary"));
+    }
+
+    #[test]
+    fn a_mainnet_preflight_report_can_carry_the_summary() {
+        let failure = PreflightError {
+            error: "preflight_failed",
+            code: "mainnet_checks_not_available",
+            problem: "preflight passed".to_string(),
+            fix: "Run on Testnet.".to_string(),
+            missing_functions: Vec::new(),
+            mismatched_functions: Vec::new(),
+            mode: labels::MODE_MAINNET_READ_ONLY,
+            spec: "SEP-0056 v0.1.2 (Draft)",
+        };
+        let summary = sample_summary("mainnet");
+        let report = preflight_report(VAULT, "0.5.0", &failure, Some(&summary));
+        let at = report.find("## Vault summary").unwrap();
+        assert!(at < report.find("## Error").unwrap());
+        assert!(report.contains("Read with simulated calls (--send=no); nothing was signed or sent."));
+        assert!(report.contains("- Network: Mainnet (read only)"));
     }
 
     #[test]

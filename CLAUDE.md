@@ -19,6 +19,8 @@ Mainnet (read-only, `--network mainnet`): nothing is signed or sent, and this ve
 - `--network-passphrase`: accepted only if it is the Mainnet passphrase.
 - `--source-address <G…>`: required; the public key simulations are made from. A local identity's address → `mainnet_address_refused`.
 
+`--summary-file <path>` (either network) writes the vault summary (`summary.rs`) as one JSON object, only when it was read: on Testnet after preflight and before the checks, on Mainnet only when preflight passed. The summary also opens the Markdown report (`## Vault summary`) and the text output; `--output json` is unchanged.
+
 `--command-log <path>` (either network) appends every `stellar` command of the run as one JSON line (args with URLs redacted, gate verdict, env vars removed).
 
 The 11 `STELLAR_*` env vars in `net::SCRUBBED_ENV` (e.g. `STELLAR_RPC_URL`, `STELLAR_NETWORK_PASSPHRASE`, `STELLAR_SEND`, `STELLAR_ACCOUNT`) are removed from every `stellar` process on **both** networks, so they cannot redirect a Testnet run or select another RPC. A local network entry named `testnet` whose endpoint reports another passphrase → `network_mismatch`, exit 2, before any check.
@@ -50,6 +52,7 @@ Server (`cd server`): `npm start`. For local dev with the web UI: `PORT=4000 ALL
 - `rpc.rs` — every chain interaction shells out to `stellar` through `run_stellar`, the only process spawn. It applies the read-only gate (`net::mainnet_policy`), removes the `STELLAR_*` env vars, writes the command log, and redacts URLs in stderr for non-Testnet commands.
 - `net.rs` — network passphrases and flags, the gate (only reads and `--send=no` simulations may reach a non-Testnet network), the env scrub list, URL redaction.
 - `command_log.rs` — the `--command-log` JSON lines.
+- `summary.rs` — the vault summary: 7 simulated reads (`--send=no`), integer amounts as `{raw, formatted}`, a field that cannot be read is `null` with a reason under `unavailable`. Never changes a result or an exit code.
 - `preflight.rs` — stellar version, the Testnet network check (`network_mismatch`), identities, target-is-a-contract, the interface probe, balances → exit 2 on failure. `run_mainnet` is the separate read-only Mainnet preflight (RPC, passphrase, source address not a local identity, one `--send=no` simulation, contract and interface reads).
 - `interface.rs` — the interface probe. It reads the target's spec with `stellar contract info interface --output json`, a ledger read with no invoke. It then compares the 16 SEP-56 functions the conformance checks call by name, argument names and types, and return type. Missing or different → preflight `unsupported_interface`. An unreadable spec → a warning, and the run goes ahead as before. `query_asset`, `decimals` and the constructor, which only the security checks need, are not probed. Those checks still give NOT_APPLICABLE without them. Fixture specs live in `cli/testdata/interface/`.
   - The same spec read also gives the parameter names of `approve` and `allowance` (`token_arg_names`). `access_control_probing` passes its values under those names, by position, because Stellar CLI v28 takes named arguments only.

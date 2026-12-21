@@ -4,6 +4,46 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-21 — Vault summary, PR 3 of 8 (Deliverable 1)
+
+Branch `sow2/vault-summary`. Each report opens with a vault summary built only
+from read functions, each called as a simulation with `--send=no`
+(`cli/src/summary.rs`).
+
+| Item | What was done | Status |
+|---|---|---|
+| Fields | `underlying_asset` (`query_asset`), `asset_symbol` and `asset_decimals` (`symbol`, `decimals` on the asset), `vault_decimals` (`decimals`), `total_assets`, `total_supply`, `share_price` = `convert_to_assets(10^vault_decimals)` | TERBUKTI (unit tests; Testnet runs) |
+| Amounts | No float: `{raw, formatted}`, raw is the exact integer as a string, formatted places the point with the asset's decimals (shares: the vault's) | TERBUKTI |
+| A field that cannot be read | `null`, with a short reason under `unavailable`; the run, statuses and exit code are unchanged | TERBUKTI (unit tests) |
+| Testnet | Read after preflight and before the 7 conformance checks, from `alice` with `--send=no`, so the numbers are the state at the start of the run | TERBUKTI |
+| Mainnet | Read only when preflight passed, from `--source-address` with `--send=no`; the run still ends with `mainnet_checks_not_available`, exit 2 | TERBUKTI (unit test with the recording runner: every read passes the gate, none signs or sends). A real Mainnet run with a summary: BELUM (no SEP-56 vault on Mainnet known) |
+| Output | `## Vault summary` after the header list in Markdown (run and Mainnet preflight reports); `--summary-file <path>` (one JSON object, written only when the summary was read); one block at the top of `--output text`. `--output json` stays the array of 11 rows | TERBUKTI |
+
+Summaries read on Testnet on 21 Dec 2026 (TERBUKTI, `--summary-file` on the
+"after" runs of the regression; each is the state at the start of that run;
+no field unavailable):
+
+| Vault | Asset | Asset dec. | Vault dec. | Total assets | Total supply | Share price |
+|---|---|---|---|---|---|---|
+| Reference | native (`CDLZFC3S…`) | 7 | 7 | 68.3501000 | 68.3501000 | 1.0000000 |
+| Demo | native | 7 | 7 | 47.8000001 | 47.8000001 | 1.0000000 |
+| Vault A | native | 7 | 13 | 9.0000060 | 9.0000060000000 | 1.0000000 |
+| Vault B | native | 7 | 7 | 13.6000000 | 13.6000000 | 1.0000000 |
+| Hardened | native | 7 | 7 | 10.5069965 | 10517.4916813 | 0.0009990 |
+| Blind | BLND (`CCNIPWVK…`) | 7 | 10 | 6.7049000 | 6.7049000000 | 1.0000000 |
+
+Verification (TERBUKTI): `cargo test` 187 passed; clippy no new warning; web
+103 tests, lint 0 errors; JSON regression 9/9 identical with `2bd8fe5` (Vault
+B differed once because the "before" run had `redeem` INCONCLUSIVE; a fresh
+pair was identical). Mainnet, read only, `CDXELK3C…O4IF`: exit 2
+`unsupported_interface`, no summary file written, 15 commands all allowed by
+the gate, one `invoke` with `--send=no`; Horizon 404 for the source account
+before and after.
+
+Not done: the summary in the status file and in the web UI (BELUM; design D4
+leaves the status file open). The design's other fields (name, Wasm hash,
+`max_deposit`, number of SEP-56 functions declared) are not in this PR.
+
 ## 2026-12-21 — `reason` in the Markdown report (Deliverable 2)
 
 Branch `sow2/md-reason`. `--output markdown` gains a `## Reasons` section after

@@ -259,6 +259,22 @@ fn verdict_with(subject: &Subject<'_>, diag: &Diagnosis, shortfall: Option<Short
             format!("{phrase} did not reach the RPC or network. Run again later."),
             false,
         ),
+        (ErrorClass::Timeout, _) => (
+            "rpc_timeout",
+            format!(
+                "{phrase} got no answer in time and was stopped. It was not sent again; a \
+                 transaction may still have reached the network. Run again later."
+            ),
+            false,
+        ),
+        (ErrorClass::RateLimited, _) => (
+            "rpc_rate_limited",
+            format!(
+                "{phrase} was refused by the RPC because of too many requests (HTTP 429). Run \
+                 again later."
+            ),
+            false,
+        ),
         _ => (
             "unclassified_error",
             format!(
@@ -287,6 +303,15 @@ fn verdict_with(subject: &Subject<'_>, diag: &Diagnosis, shortfall: Option<Short
     } else {
         Stop::Inconclusive { reason, detail, raw }
     })
+}
+
+/// The stop for a call that a check expects the vault to reject, when the call
+/// was stopped by the per-command limit instead: INCONCLUSIVE `rpc_timeout`. A
+/// timeout is no rejection, and the call may still have reached the network.
+fn timed_out_stop(function: &str, account: &str) -> Stop {
+    let diag = Diagnosis { class: ErrorClass::Timeout, raw: None, retry: RetryNote::NotRetried };
+    verdict(&Subject::Call { function, account, na_if_missing: false }, &diag)
+        .expect("a timeout always maps to INCONCLUSIVE")
 }
 
 /// Calls a contract function like [`invoke_contract`]. A failure is diagnosed
@@ -1429,6 +1454,10 @@ pub async fn check_overflow_protection(target_vault: &str, deployer_account: &st
 
     let deposit_result =
         invoke_contract(&vault_id, "deposit", &extreme_deposit_args, deployer_account).await;
+    // A deposit stopped by the per-command limit is not a rejection by the vault.
+    if matches!(&deposit_result, Err(e) if e.is_timeout()) {
+        return timed_out_stop("deposit", deployer_account).finish(name, |m| m.to_string());
+    }
 
     // Regardless of what happened above, confirm the vault's state is
     // still sane — a clean rejection must leave no partial/corrupted
@@ -1857,9 +1886,12 @@ pub async fn check_access_control_probing(
         "--operator".to_string(),
         operator_account.to_string(),
     ];
-    if let Ok(shares) =
-        invoke_contract(&vault_id, "withdraw", &unauthorized_args, operator_account).await
-    {
+    let unauthorized = invoke_contract(&vault_id, "withdraw", &unauthorized_args, operator_account).await;
+    // A withdraw stopped by the per-command limit is not a rejection by the vault.
+    if matches!(&unauthorized, Err(e) if e.is_timeout()) {
+        return timed_out_stop("withdraw", operator_account).finish(name, |m| m.to_string());
+    }
+    if let Ok(shares) = unauthorized {
         return CheckResult::fail(name, format!(
                 "Finding: operator withdrew {shares} shares from owner on {vault_id} \
                  WITHOUT any prior approve() — access control was not enforced"
@@ -1977,9 +2009,12 @@ pub async fn check_access_control_probing(
         "--operator".to_string(),
         operator_account.to_string(),
     ];
-    if let Ok(shares) =
-        invoke_contract(&vault_id, "withdraw", &exceeding_args, operator_account).await
-    {
+    let exceeding = invoke_contract(&vault_id, "withdraw", &exceeding_args, operator_account).await;
+    // A withdraw stopped by the per-command limit is not a rejection by the vault.
+    if matches!(&exceeding, Err(e) if e.is_timeout()) {
+        return timed_out_stop("withdraw", operator_account).finish(name, |m| m.to_string());
+    }
+    if let Ok(shares) = exceeding {
         return CheckResult::fail(name, format!(
                 "Finding: operator withdrew {shares} shares on {vault_id} exceeding the \
                  remaining allowance of {allowance_after_spend} — allowance limit was not \
@@ -2357,6 +2392,28 @@ For more information, try '--help'."####;
             assert!(r.detail.contains(&format!("the call to {function}()")));
             assert!(r.detail.contains("Run again later."));
         }
+    }
+
+    // P5b: a timeout or an HTTP 429 from the RPC is never a FAIL.
+    #[test]
+    fn p5b_a_timeout_or_a_rate_limit_is_inconclusive_everywhere() {
+        let t = diag(ErrorClass::Timeout, None, RetryNote::NotRetried);
+        let l = diag(ErrorClass::RateLimited, Some("❌ error: Request rejected `429`"), RetryNote::RetriedFoundText);
+        for subject in [call("deposit", false), call("query_asset", true), Subject::Deploy, Subject::WasmHash] {
+            let r = result_of(verdict(&subject, &t).unwrap(), "unused");
+            assert_eq!((r.status, r.reason_code), (CheckStatus::Inconclusive, Some("rpc_timeout")));
+            assert!(r.detail.contains("was not sent again"), "{}", r.detail);
+            let r = result_of(verdict(&subject, &l).unwrap(), "unused");
+            assert_eq!((r.status, r.reason_code), (CheckStatus::Inconclusive, Some("rpc_rate_limited")));
+            assert_eq!(r.raw_error.as_deref(), Some("❌ error: Request rejected `429`"));
+        }
+    }
+
+    #[test]
+    fn an_expected_rejection_that_timed_out_is_inconclusive_not_a_pass() {
+        let r = timed_out_stop("withdraw", "frank").finish("access_control_probing".to_string(), |m| m.to_string());
+        assert_eq!((r.status, r.reason_code), (CheckStatus::Inconclusive, Some("rpc_timeout")));
+        assert!(r.detail.contains("the call to withdraw()"));
     }
 
     // P6

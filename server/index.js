@@ -28,6 +28,58 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://skybreak1927.gi
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+// How a finished run is reported when it did not produce check results. The
+// response keeps `status: 'error'` and the same `error` text as before, so an
+// older client is unaffected; the HTTP status and the fields `error_kind`,
+// `retryable` and (for a vault the checker does not support) `preflight` are
+// additive.
+const ERROR_KINDS = {
+  // The run worked and the answer is about the vault: it is not a SEP-56 vault
+  // the checks can run on. Not a server failure, hence 200.
+  vault_not_supported: { http: 200, retryable: false },
+  // The Testnet RPC could not be reached during preflight (CLI code
+  // `rpc_unavailable`). Says nothing about the vault; try again later.
+  network_unavailable: { http: 503, retryable: true },
+  // The checker itself is not set up right (no `stellar`, missing identities,
+  // a network entry that points elsewhere, the process could not start).
+  checker_unavailable: { http: 500, retryable: false },
+  // The whole run took longer than CHECK_TIMEOUT_MS and was stopped.
+  timeout: { http: 504, retryable: true },
+  // The CLI ended without output the server can read.
+  bad_output: { http: 500, retryable: false },
+};
+
+// CLI preflight codes that mean "this address is not a vault the checks can
+// run on". Every other preflight code is about the checker or the network.
+const VAULT_NOT_SUPPORTED_CODES = new Set(['unsupported_interface', 'vault_not_a_contract', 'vault_address_malformed']);
+
+// Reason codes of INCONCLUSIVE rows caused by the RPC or the network, counted
+// in `notice.network_inconclusive` of a completed job.
+const NETWORK_REASON_CODES = new Set(['network_error', 'rpc_timeout', 'rpc_rate_limited']);
+
+// Longest stretch of CLI stderr kept in an error message.
+const STDERR_LIMIT = 2000;
+
+function errorKindOfPreflight(code) {
+  if (VAULT_NOT_SUPPORTED_CODES.has(code)) return 'vault_not_supported';
+  if (code === 'rpc_unavailable') return 'network_unavailable';
+  return 'checker_unavailable';
+}
+
+function truncate(text, limit) {
+  return text.length > limit ? `${text.slice(0, limit)} [truncated]` : text;
+}
+
+// The job fields of a run that ended without check results.
+function failure(kind, error, extra) {
+  return { status: 'error', error, error_kind: kind, retryable: ERROR_KINDS[kind].retryable, ...extra };
+}
+
+// Counts the INCONCLUSIVE rows of a finished run that the network caused.
+function networkInconclusive(result) {
+  return result.filter((row) => row && row.status === 'INCONCLUSIVE' && NETWORK_REASON_CODES.has(row.reason_code)).length;
+}
+
 // Stellar StrKey contract addresses: 'C' followed by 55 base32 characters
 // (56 chars total, e.g. CAPH3KBZTQQCCP6QD5DRXFFFRAMTQVAGBTW5TLHEHLNJMXY7GKGIJBNQ).
 const VAULT_ADDRESS_RE = /^C[A-Z2-7]{55}$/;
@@ -42,9 +94,32 @@ fs.mkdirSync(STATUS_DIR, { recursive: true });
 // can say what ran. The version comes from the CLI itself (`--version`); the
 // commit from Render's RENDER_GIT_COMMIT when present. Either is null when
 // unknown (an older CLI without --version, or a host that sets no commit).
+// On Windows a `.cmd` or `.bat` file (the fake CLI in server/test) can only be
+// started through the shell, and Node then joins the arguments unquoted. The
+// arguments here are a validated contract address and a path the server
+// builds, so quoting each one is enough.
+const CLI_THROUGH_SHELL = process.platform === 'win32' && /\.(cmd|bat)$/i.test(CLI_BINARY);
+
+function cliCommand(args) {
+  if (!CLI_THROUGH_SHELL) return { file: CLI_BINARY, args, options: {} };
+  const quote = (value) => `"${String(value).replace(/"/g, '')}"`;
+  return { file: quote(CLI_BINARY), args: args.map(quote), options: { shell: true } };
+}
+
+// Stops the CLI. Through the Windows shell the CLI is a grandchild, so the
+// whole tree is stopped.
+function stopCli(child) {
+  if (CLI_THROUGH_SHELL && child.pid) {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
+  }
+  child.kill('SIGKILL');
+}
+
 function readCliVersion() {
   try {
-    const out = spawnSync(CLI_BINARY, ['--version'], { encoding: 'utf8', timeout: 5000 });
+    const command = cliCommand(['--version']);
+    const out = spawnSync(command.file, command.args, { encoding: 'utf8', timeout: 5000, ...command.options });
     if (out.status !== 0) return null;
     const match = /(\d+\.\d+\.\d+\S*)/.exec(out.stdout || '');
     return match ? match[1] : null;
@@ -185,20 +260,13 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
 
   let child;
   try {
-    child = spawn(CLI_BINARY, [
-      '--vault',
-      vault,
-      '--output',
-      'json',
-      '--status-file',
-      statusFilePath,
-    ]);
+    const command = cliCommand(['--vault', vault, '--output', 'json', '--status-file', statusFilePath]);
+    child = spawn(command.file, command.args, command.options);
   } catch (spawnError) {
     log(`spawn threw: ${spawnError.message}`);
     jobs.set(jobId, {
       ...jobs.get(jobId),
-      status: 'error',
-      error: 'Failed to start check process.',
+      ...failure('checker_unavailable', 'Failed to start check process.'),
     });
     finished();
     return;
@@ -229,7 +297,7 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
   const timer = setTimeout(() => {
     timedOut = true;
     log(`TIMEOUT — no completed process after ${elapsed()} (limit ${CHECK_TIMEOUT_MS}ms), killing pid=${child.pid}`);
-    child.kill('SIGKILL');
+    stopCli(child);
   }, CHECK_TIMEOUT_MS);
 
   child.on('error', (error) => {
@@ -239,8 +307,7 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
     log(`subprocess failed to start at ${elapsed()}: ${error.message}`);
     jobs.set(jobId, {
       ...jobs.get(jobId),
-      status: 'error',
-      error: 'Failed to start check process.',
+      ...failure('checker_unavailable', 'Failed to start check process.'),
       createdAt: startedAt,
       statusFilePath,
     });
@@ -254,10 +321,11 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
     log(`subprocess closed at ${elapsed()} (exitCode=${code}, signal=${signal})`);
 
     if (timedOut) {
+      // What had finished before the run was stopped, from the status file.
+      const checks = await readStatusFile(statusFilePath);
       jobs.set(jobId, {
         ...jobs.get(jobId),
-        status: 'error',
-        error: 'Check timed out.',
+        ...failure('timeout', 'Check timed out.', { checks }),
         createdAt: startedAt,
         statusFilePath,
       });
@@ -280,14 +348,24 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
         // `result` has no checks in it, and the page would say "Done." over
         // an empty list rather than telling anyone what went wrong.
         if (!Array.isArray(result)) {
-          const problem = result && result.problem;
-          const fix = result && result.fix;
-          log(`CLI reported a prerequisite failure: ${result && result.code}`);
+          if (!result || typeof result !== 'object' || result.error !== 'preflight_failed') {
+            throw new Error('neither an array of check results nor a preflight object');
+          }
+          const { code, problem, fix } = result;
+          log(`CLI reported a prerequisite failure: ${code}`);
+          const kind = errorKindOfPreflight(code);
+          const extra = {};
+          if (kind === 'vault_not_supported') {
+            extra.preflight = { code, problem, fix };
+            if (Array.isArray(result.missing_functions)) extra.preflight.missing_functions = result.missing_functions;
+          }
           jobs.set(jobId, {
             ...jobs.get(jobId),
-            status: 'error',
-            error: [problem, fix].filter(Boolean).join(' ') ||
-              'The checker could not run: prerequisites are not met.',
+            ...failure(
+              kind,
+              [problem, fix].filter(Boolean).join(' ') || 'The checker could not run: prerequisites are not met.',
+              extra
+            ),
             createdAt: startedAt,
             statusFilePath,
           });
@@ -303,11 +381,15 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
         // that was rendering the granular list doesn't lose it on the
         // final poll).
         const checks = await readStatusFile(statusFilePath);
+        // INCONCLUSIVE rows the RPC or network caused: the run is complete,
+        // but those checks say nothing about the vault.
+        const inconclusive = networkInconclusive(result);
         jobs.set(jobId, {
           ...jobs.get(jobId),
           status: 'complete',
           result,
           checks,
+          notice: inconclusive > 0 ? { network_inconclusive: inconclusive } : undefined,
           createdAt: startedAt,
           statusFilePath,
         });
@@ -320,8 +402,7 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
 
     jobs.set(jobId, {
       ...jobs.get(jobId),
-      status: 'error',
-      error: (stderr || `process exited with code ${code}`).trim(),
+      ...failure('bad_output', truncate((stderr || `process exited with code ${code}`).trim(), STDERR_LIMIT)),
       createdAt: startedAt,
       statusFilePath,
     });
@@ -409,12 +490,27 @@ app.get('/api/check/:jobId', async (req, res) => {
   }
 
   if (job.status === 'error') {
-    return res.status(502).json({ status: 'error', error: job.error, checks: job.checks });
+    // `error_kind` picks the HTTP status; a job without one (none is stored
+    // that way today) keeps the old 502.
+    const kind = ERROR_KINDS[job.error_kind];
+    const body = { status: 'error', error: job.error, checks: job.checks };
+    if (kind) {
+      body.error_kind = job.error_kind;
+      body.retryable = job.retryable;
+      if (job.preflight) body.preflight = job.preflight;
+    }
+    return res.status(kind ? kind.http : 502).json(body);
   }
 
-  return res.json({ status: 'complete', result: job.result, checks: job.checks, meta: BUILD_META });
+  const body = { status: 'complete', result: job.result, checks: job.checks, meta: BUILD_META };
+  if (job.notice) body.notice = job.notice;
+  return res.json(body);
 });
 
-app.listen(PORT, () => {
-  console.log(`Aegis Vault server listening on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Aegis Vault server listening on port ${PORT}`);
+  });
+}
+
+module.exports = { app };

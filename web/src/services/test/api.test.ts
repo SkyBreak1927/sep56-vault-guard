@@ -34,6 +34,74 @@ describe('getJob', () => {
     await expect(getJob('gone')).resolves.toEqual({ status: 'error', error: JOB_EXPIRED_MESSAGE })
   })
 
+  it('keeps an old backend response without the new fields exactly as before', async () => {
+    respond(502, { status: 'error', error: 'Check timed out.' })
+    const { getJob } = await loadApi()
+
+    const update = await getJob('job-1')
+    expect(update).toEqual({ status: 'error', error: 'Check timed out.', checks: undefined })
+    expect(Object.keys(update).sort()).toEqual(['checks', 'error', 'status'])
+  })
+
+  it('passes a 503 network_unavailable through as a retryable error', async () => {
+    respond(503, { status: 'error', error: 'The testnet RPC could not be reached.', error_kind: 'network_unavailable', retryable: true })
+    const { getJob } = await loadApi()
+
+    await expect(getJob('job-1')).resolves.toEqual({
+      status: 'error',
+      error: 'The testnet RPC could not be reached.',
+      checks: undefined,
+      error_kind: 'network_unavailable',
+      retryable: true,
+    })
+  })
+
+  it('passes a 504 timeout through with the checks that had finished', async () => {
+    const checks = [{ id: 'total_assets', group: 'conformance', status: 'pass', detail: null }]
+    respond(504, { status: 'error', error: 'Check timed out.', checks, error_kind: 'timeout', retryable: true })
+    const { getJob } = await loadApi()
+
+    await expect(getJob('job-1')).resolves.toEqual({
+      status: 'error',
+      error: 'Check timed out.',
+      checks,
+      error_kind: 'timeout',
+      retryable: true,
+    })
+  })
+
+  it.each([
+    [503, 'The checker could not reach the network. Try again in a few minutes.'],
+    [504, 'The check took too long and was stopped. Try again in a few minutes.'],
+  ])('uses a clear fallback for a non-JSON HTTP %i while polling', async (status, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>Gateway</html>', { status })))
+    const { getJob } = await loadApi()
+
+    await expect(getJob('job-1')).resolves.toEqual({ status: 'error', error: message, checks: undefined })
+  })
+
+  it('passes a 200 vault_not_supported through with its preflight object', async () => {
+    const preflight = { code: 'unsupported_interface', problem: 'p', fix: 'f', missing_functions: ['deposit'] }
+    respond(200, { status: 'error', error: 'p f', error_kind: 'vault_not_supported', retryable: false, preflight })
+    const { getJob } = await loadApi()
+
+    await expect(getJob('job-1')).resolves.toEqual({
+      status: 'error',
+      error: 'p f',
+      checks: undefined,
+      error_kind: 'vault_not_supported',
+      retryable: false,
+      preflight,
+    })
+  })
+
+  it('passes a completed job with a notice through unchanged', async () => {
+    respond(200, { status: 'complete', result: [], checks: [], notice: { network_inconclusive: 2 } })
+    const { getJob } = await loadApi()
+
+    await expect(getJob('job-1')).resolves.toEqual({ status: 'complete', result: [], checks: [], notice: { network_inconclusive: 2 } })
+  })
+
   it('passes processing updates through, queue fields included', async () => {
     respond(200, { status: 'processing', queued: true, position: 2 })
     const { getJob } = await loadApi()

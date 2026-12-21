@@ -33,10 +33,42 @@ export interface ApiMeta {
   cli_commit?: string | null
 }
 
+/**
+ * Why a job ended without results. Sent by newer backends only; an older one
+ * sends `status: 'error'` and `error` alone, which stays enough.
+ */
+export type ApiErrorKind = 'vault_not_supported' | 'network_unavailable' | 'checker_unavailable' | 'timeout' | 'bad_output'
+
+/** The CLI's preflight answer, sent with `vault_not_supported`. */
+export interface ApiPreflight {
+  code: string
+  problem: string
+  fix: string
+  missing_functions?: string[]
+}
+
+/** Sent with a completed job when some INCONCLUSIVE rows were caused by the RPC or network. */
+export interface ApiNotice {
+  network_inconclusive?: number
+}
+
 export type JobUpdate =
   | { status: 'processing'; checks?: ApiCheck[]; queued?: boolean; position?: number }
-  | { status: 'complete'; checks?: ApiCheck[] | null; result?: ApiLegacyResult[]; meta?: ApiMeta | null }
-  | { status: 'error'; error: string; checks?: ApiCheck[] | null }
+  | {
+      status: 'complete'
+      checks?: ApiCheck[] | null
+      result?: ApiLegacyResult[]
+      meta?: ApiMeta | null
+      notice?: ApiNotice
+    }
+  | {
+      status: 'error'
+      error: string
+      checks?: ApiCheck[] | null
+      error_kind?: ApiErrorKind
+      retryable?: boolean
+      preflight?: ApiPreflight
+    }
 
 export class CheckerApiError extends Error {}
 
@@ -73,13 +105,26 @@ export async function startCheck(vault: string): Promise<{ jobId: string; positi
 /** Shown when the backend no longer knows the job: kept 10 minutes, and lost on a server restart. */
 export const JOB_EXPIRED_MESSAGE = 'This result has expired. Run the check again.'
 
+/** Fallback when a failed job's response has no JSON `error` (e.g. a gateway answered). */
+function jobFailureMessage(status: number) {
+  if (status === 503) return 'The checker could not reach the network. Try again in a few minutes.'
+  if (status === 504) return 'The check took too long and was stopped. Try again in a few minutes.'
+  return 'The check failed for an unknown reason.'
+}
+
 /**
- * Polls one job. A failed run (HTTP 502, with `error` in the body) comes back as
- * `{ status: 'error' }`, not a throw; so does an unknown or expired job (404).
+ * Polls one job. A run that ended without results (HTTP 200, 500, 502, 503 or
+ * 504, with `error` in the body) comes back as `{ status: 'error' }`, not a
+ * throw; so does an unknown or expired job (404). `error_kind`, `retryable`
+ * and `preflight` are passed on when the backend sends them.
  */
 export async function getJob(jobId: string): Promise<JobUpdate> {
   const { status, body } = await request(`/api/check/${encodeURIComponent(jobId)}`)
   if (status === 404) return { status: 'error', error: JOB_EXPIRED_MESSAGE }
   if (body.status === 'processing' || body.status === 'complete') return body
-  return { status: 'error', error: body.error || 'The check failed for an unknown reason.', checks: body.checks }
+  const update: Extract<JobUpdate, { status: 'error' }> = { status: 'error', error: body.error || jobFailureMessage(status), checks: body.checks }
+  if (typeof body.error_kind === 'string') update.error_kind = body.error_kind
+  if (typeof body.retryable === 'boolean') update.retryable = body.retryable
+  if (body.preflight && typeof body.preflight === 'object') update.preflight = body.preflight
+  return update
 }

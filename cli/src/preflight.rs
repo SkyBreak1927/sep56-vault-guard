@@ -68,6 +68,10 @@ pub const UNSUPPORTED_INTERFACE: &str = "unsupported_interface";
 
 /// `code` when the endpoint of the named network reports another passphrase.
 pub const NETWORK_MISMATCH: &str = "network_mismatch";
+/// `code` when the RPC could not be reached, did not answer in time, or refused
+/// requests (HTTP 429) during preflight. Not a finding about the vault: run
+/// again later.
+pub const RPC_UNAVAILABLE: &str = "rpc_unavailable";
 /// `code` of a Mainnet run without an RPC URL.
 pub const MAINNET_RPC_MISSING: &str = "mainnet_rpc_missing";
 /// `code` of a Mainnet run whose source address may not be used.
@@ -107,6 +111,7 @@ impl PreflightError {
         match self.code {
             UNSUPPORTED_INTERFACE => "Unsupported interface",
             MAINNET_CHECKS_NOT_AVAILABLE => "No checks on Mainnet",
+            RPC_UNAVAILABLE => "RPC unavailable",
             _ => "Prerequisite missing",
         }
     }
@@ -313,6 +318,14 @@ async fn contract_hash_read(vault: &str, network: &[String], name: &str) -> Resu
             } else {
                 diagnose_info(&e, without_quiet).await
             };
+            // The RPC, not the address: say so under its own code.
+            if diagnosis.class.is_network() {
+                return Err(PreflightError::new(
+                    RPC_UNAVAILABLE,
+                    problem_on(name, vault, diagnosis.class, diagnosis.raw.as_deref()),
+                    rpc_unavailable_fix(name),
+                ));
+            }
             Err(PreflightError::new(
                 "vault_not_a_contract",
                 problem_on(name, vault, diagnosis.class, diagnosis.raw.as_deref()),
@@ -345,12 +358,18 @@ async fn check_network(
         "Check the connection and the RPC URL; it must be a Mainnet endpoint."
     };
 
-    let Ok(out) = run_stellar(&args).await else {
-        return Err(PreflightError::new(
-            "vault_not_a_contract",
-            format!("The {name} RPC could not be reached, so {vault} could not be looked up."),
-            fix.to_string(),
-        ));
+    // With `--quiet` the CLI prints nothing about why `network info` failed;
+    // whatever the cause, the endpoint did not answer the question.
+    let out = match run_stellar(&args).await {
+        Ok(out) => out,
+        Err(e) => {
+            let class = if e.is_timeout() { ErrorClass::Timeout } else { ErrorClass::Network };
+            return Err(PreflightError::new(
+                RPC_UNAVAILABLE,
+                problem_on(name, vault, class, None),
+                rpc_unavailable_fix(name),
+            ));
+        }
     };
     let reported = serde_json::from_str::<serde_json::Value>(&out)
         .ok()
@@ -567,11 +586,32 @@ fn problem_on(network: &str, vault: &str, class: ErrorClass, raw: Option<&str>) 
         format!("{vault} is not a contract on {network}.")
     } else if class == ErrorClass::Network {
         format!("The {network} RPC could not be reached, so {vault} could not be looked up.")
+    } else if class == ErrorClass::Timeout {
+        format!("The {network} RPC did not answer in time, so {vault} could not be looked up.")
+    } else if class == ErrorClass::RateLimited {
+        format!(
+            "The {network} RPC refused the request because of too many requests (HTTP 429), so \
+             {vault} could not be looked up."
+        )
     } else {
         format!(
             "{vault} could not be confirmed as a contract on {network}: it does not exist \
              there, or it has no Wasm of its own (a Stellar Asset Contract has none)."
         )
+    }
+}
+
+/// What to do about [`RPC_UNAVAILABLE`].
+fn rpc_unavailable_fix(network: &str) -> String {
+    if network == "testnet" {
+        "This is not a finding about the vault. Check the connection and run again later. If it \
+         keeps happening, check any local network entry called `testnet` (`stellar network ls \
+         --long`)."
+            .to_string()
+    } else {
+        "This is not a finding about the vault. Check the connection and the RPC URL, and run \
+         again later."
+            .to_string()
     }
 }
 
@@ -759,7 +799,12 @@ mod network_tests {
             ["contract", "id", "asset", ..] => Ok(NATIVE.to_string()),
             ["contract", "invoke", ..] if world == World::SimulationFails => Err(failed()),
             ["contract", "invoke", ..] => Ok("7".to_string()),
-            ["contract", "info", "hash", ..] if world == World::AssetContract => Err(failed()),
+            ["contract", "info", "hash", ..] if world == World::AssetContract => Err(RpcError::CommandFailed {
+                exit_code: Some(1),
+                stderr: "❌ error: cannot fetch wasm for contract because the contract is a network built-in \
+                         asset contract that does not have a downloadable code binary"
+                    .to_string(),
+            }),
             ["contract", "info", "hash", ..] => Ok("ab".repeat(32)),
             ["contract", "info", "interface", ..] => Ok(
                 if world == World::NotSep56 { OTHER_SPEC } else { CONFORMING_SPEC }.to_string(),
@@ -795,7 +840,7 @@ mod network_tests {
             (World::AssetContract, "vault_not_a_contract"),
             (World::NotSep56, UNSUPPORTED_INTERFACE),
             (World::TestnetEndpoint, NETWORK_MISMATCH),
-            (World::Unreachable, "vault_not_a_contract"),
+            (World::Unreachable, RPC_UNAVAILABLE),
             (World::SimulationFails, MAINNET_SIMULATION_FAILED),
             (World::LocalSource, MAINNET_ADDRESS_REFUSED),
             (World::UnreadableIdentity, MAINNET_ADDRESS_REFUSED),
@@ -879,6 +924,83 @@ mod network_tests {
         assert_eq!(error.code, NETWORK_MISMATCH);
         assert_eq!(error.mode, "testnet");
         assert_eq!(testing::take_calls().len(), 1);
+    }
+
+    /// Runs the Testnet network and contract steps against a fake `stellar`
+    /// whose `network info` and `contract info hash` give the replies set.
+    async fn testnet_code(
+        network_info: fn() -> Result<String, RpcError>,
+        info_hash: fn() -> Result<String, RpcError>,
+    ) -> &'static str {
+        testing::install(move |args| match args.get(1).map(String::as_str) {
+            Some("info") if args[0] == "network" => network_info(),
+            Some("info") => info_hash(),
+            _ => panic!("not expected here: {args:?}"),
+        });
+        let result = match check_network(&net::testnet_flags(), TESTNET_PASSPHRASE, "testnet", VAULT).await {
+            Ok(()) => check_vault_is_a_contract(VAULT).await,
+            Err(e) => Err(e),
+        };
+        testing::take_calls();
+        match result {
+            Ok(()) => "ok",
+            Err(e) => {
+                assert_eq!(e.mode, "testnet");
+                if e.code == RPC_UNAVAILABLE {
+                    assert_eq!(e.headline(), "RPC unavailable");
+                    assert!(e.fix.contains("not a finding about the vault"), "{}", e.fix);
+                }
+                e.code
+            }
+        }
+    }
+
+    fn testnet_ok() -> Result<String, RpcError> {
+        Ok(format!(r#"{{"passphrase":"{TESTNET_PASSPHRASE}"}}"#))
+    }
+    fn hash_ok() -> Result<String, RpcError> {
+        Ok("ab".repeat(32))
+    }
+    fn silent() -> Result<String, RpcError> {
+        Err(RpcError::CommandFailed { exit_code: Some(1), stderr: String::new() })
+    }
+    fn stopped() -> Result<String, RpcError> {
+        Err(RpcError::Timeout { secs: 60 })
+    }
+    fn connect() -> Result<String, RpcError> {
+        Err(failed())
+    }
+    fn rate_limited() -> Result<String, RpcError> {
+        Err(RpcError::CommandFailed { exit_code: Some(1), stderr: "❌ error: Request rejected `429`".to_string() })
+    }
+    fn not_found() -> Result<String, RpcError> {
+        Err(RpcError::CommandFailed { exit_code: Some(1), stderr: format!("❌ error: contract not found: {VAULT}") })
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_rpc_in_preflight_is_rpc_unavailable_not_the_vault() {
+        // `network info` fails (silently, as with --quiet, or stopped by the limit).
+        assert_eq!(testnet_code(silent, hash_ok).await, RPC_UNAVAILABLE);
+        assert_eq!(testnet_code(stopped, hash_ok).await, RPC_UNAVAILABLE);
+        // `network info` answers; the contract lookup then fails because of the RPC.
+        assert_eq!(testnet_code(testnet_ok, connect).await, RPC_UNAVAILABLE);
+        assert_eq!(testnet_code(testnet_ok, stopped).await, RPC_UNAVAILABLE);
+        assert_eq!(testnet_code(testnet_ok, rate_limited).await, RPC_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn an_address_that_is_not_a_contract_is_still_vault_not_a_contract() {
+        assert_eq!(testnet_code(testnet_ok, not_found).await, "vault_not_a_contract");
+        // A failure with no text at all, also when repeated, stays as before.
+        assert_eq!(testnet_code(testnet_ok, silent).await, "vault_not_a_contract");
+        assert_eq!(testnet_code(testnet_ok, hash_ok).await, "ok");
+    }
+
+    #[test]
+    fn rpc_unavailable_problems_name_the_cause() {
+        assert!(problem_on("testnet", VAULT, ErrorClass::Timeout, None).contains("did not answer in time"));
+        assert!(problem_on("testnet", VAULT, ErrorClass::RateLimited, None).contains("HTTP 429"));
+        assert!(problem_on("testnet", VAULT, ErrorClass::Network, None).contains("could not be reached"));
     }
 
     #[tokio::test]

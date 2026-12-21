@@ -95,15 +95,15 @@ fs.mkdirSync(STATUS_DIR, { recursive: true });
 // commit from Render's RENDER_GIT_COMMIT when present. Either is null when
 // unknown (an older CLI without --version, or a host that sets no commit).
 // On Windows a `.cmd` or `.bat` file (the fake CLI in server/test) can only be
-// started through the shell, and Node then joins the arguments unquoted. The
-// arguments here are a validated contract address and a path the server
-// builds, so quoting each one is enough.
+// started through the shell, as one command line. The arguments here are a
+// validated contract address and a path the server builds, so quoting each one
+// is enough.
 const CLI_THROUGH_SHELL = process.platform === 'win32' && /\.(cmd|bat)$/i.test(CLI_BINARY);
 
 function cliCommand(args) {
   if (!CLI_THROUGH_SHELL) return { file: CLI_BINARY, args, options: {} };
   const quote = (value) => `"${String(value).replace(/"/g, '')}"`;
-  return { file: quote(CLI_BINARY), args: args.map(quote), options: { shell: true } };
+  return { file: [CLI_BINARY, ...args].map(quote).join(' '), args: [], options: { shell: true } };
 }
 
 // Stops the CLI. Through the Windows shell the CLI is a grandchild, so the

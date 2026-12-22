@@ -145,7 +145,22 @@ async fn upload_to_testnet(file: &Path, hash: &str, account: &str) -> Result<(),
             &format!("the copy uploaded to Testnet has the hash {}, not {hash}.", found.trim()),
             None,
         )),
-        Err(e) => Err(command_stop("uploading the code to Testnet", &diagnose_deploy(&e).await)),
+        Err(e) => {
+            let diag = diagnose_deploy(&e).await;
+            // With `--quiet` the CLI prints nothing when the account cannot pay.
+            if diag.raw.is_none() && !diag.class.is_network() {
+                return Err(not_reproducible(
+                    &format!(
+                        "uploading the code to Testnet failed, and the CLI printed no reason. The \
+                         first upload of a contract's code costs XLM for its storage (about 5,800 \
+                         Testnet XLM for 40 kB on 22 Dec 2026), so `{account}`, the test account \
+                         with the most XLM, may hold too little."
+                    ),
+                    None,
+                ));
+            }
+            Err(command_stop("uploading the code to Testnet", &diag))
+        }
     }
 }
 
@@ -191,20 +206,18 @@ pub async fn prepare(vault: &str, ready: &MainnetReady, accounts: &Accounts<'_>)
         ));
     }
 
-    if let Err(why) = preflight::testnet_ready(vault, &accounts.all()).await {
-        return Err(Stop::Inconclusive {
-            reason: TESTNET_NOT_READY,
-            detail: format!(
-                "this check runs on a Testnet copy of the vault's code, and the Testnet side is not \
-                 ready: {why} The check was not run. This is not a finding about the vault."
-            ),
-            raw: None,
-        });
-    }
+    let uploader = preflight::testnet_ready(vault, &accounts.all()).await.map_err(|why| Stop::Inconclusive {
+        reason: TESTNET_NOT_READY,
+        detail: format!(
+            "this check runs on a Testnet copy of the vault's code, and the Testnet side is not \
+             ready: {why} The check was not run. This is not a finding about the vault."
+        ),
+        raw: None,
+    })?;
 
     let file = TempWasm::new();
     fetch_wasm(vault, network, &mainnet.wasm_hash, &file.0).await?;
-    put_on_testnet(&file.0, mainnet, accounts.attacker).await
+    put_on_testnet(&file.0, mainnet, &uploader).await
 }
 
 /// Uploads the code and names the stand-in asset; what the four checks deploy
@@ -326,6 +339,7 @@ mod tests {
         match words.as_slice() {
             ["keys", "address", "erin"] if fault == Fault::NoIdentities => Err(failed("not found")),
             ["keys", "address", "erin"] if fault == Fault::Unfunded => Ok(preflight::UNFUNDED_IN_TESTS.to_string()),
+            ["keys", "address", "dave"] => Ok(preflight::RICHEST_IN_TESTS.to_string()),
             ["keys", "address", _] => Ok(LOCAL.to_string()),
             ["network", "info", ..] => {
                 let found = if fault == Fault::TestnetIsMainnet { MAINNET_PASSPHRASE } else { TESTNET_PASSPHRASE };
@@ -458,6 +472,7 @@ mod tests {
         }
         let upload = calls.iter().find(|c| c[1] == "upload").unwrap();
         assert!(upload.iter().any(|a| a == "--optimize=false"), "the bytes must stay the same");
+        assert_eq!(after(upload, "--source-account"), "dave", "the account with the most XLM pays");
         for r in &results {
             assert!(r.detail.starts_with(&format!("On a Testnet copy of the Mainnet code (hash {hash}): ")), "{}", r.detail);
             assert_eq!(labels::runs_on_in(labels::MODE_MAINNET_READ_ONLY, &r.name), "temporary_copy");
@@ -526,6 +541,7 @@ mod tests {
             let (results, calls) = run(fault, conforming(), false).await;
             assert_all(&results, CheckStatus::Inconclusive, COPY_NOT_REPRODUCIBLE);
             assert_eq!((count(&calls, "upload"), count(&calls, "deploy")), (1, 0));
+            assert_eq!(results[0].detail.contains("may hold too little"), fault == Fault::UploadFails);
         }
     }
 
@@ -582,7 +598,7 @@ mod tests {
     async fn on_real_testnet_the_four_checks_run_on_an_uploaded_copy() {
         let file = PathBuf::from(std::env::var("AEGIS_COPY_WASM").expect("AEGIS_COPY_WASM"));
         let offset = std::env::var("AEGIS_COPY_OFFSET").expect("AEGIS_COPY_OFFSET").parse().unwrap();
-        preflight::testnet_ready(VAULT, &ACCOUNTS.all()).await.unwrap();
+        let uploader = preflight::testnet_ready(VAULT, &ACCOUNTS.all()).await.unwrap();
         let read = CopySource {
             wasm_hash: sha256_hex(&std::fs::read(&file).unwrap()),
             underlying_asset: MAINNET_ASSET.to_string(),
@@ -590,7 +606,7 @@ mod tests {
             decimals_offset: offset,
             from_mainnet: false,
         };
-        let target = put_on_testnet(&file, read, ACCOUNTS.attacker).await;
+        let target = put_on_testnet(&file, read, &uploader).await;
         let tokens = crate::interface::token_arg_names(include_str!("../testdata/interface/reference.json"));
         let reporter = StatusReporter::with_mode(None, VAULT, labels::MODE_MAINNET_READ_ONLY).await;
         for r in run_on(&target, &tokens, &ACCOUNTS, &reporter).await {

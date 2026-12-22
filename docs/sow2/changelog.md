@@ -4,6 +4,35 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-22 — Simulated and real results on 6 vaults (Deliverable 1)
+
+Branch `sow2/sim-vs-real`, base `dev-sow2` at `27c30cc`. Results:
+`sim-vs-real-testnet.md`.
+
+| Item | What was done | Status |
+|---|---|---|
+| `--compare-simulation --compare-file <path>` | Hidden flags, normal Testnet run only; with `--read-only` or `--network mainnet` a usage error, exit 2. Before each real `deposit`, `mint`, `withdraw`, `redeem` on the target: read the state, simulate the same call from the same account, read the state again, send; then one JSON line (`cli/src/compare.rs`) | TERBUKTI (unit and process tests; 6 Testnet runs) |
+| No effect on a run | Statuses, reasons and exit codes do not change; without the flag no extra call is made | TERBUKTI (unit test; regression) |
+| Scripts | `scripts/sim-vs-real-testnet.sh`, `scripts/sim-vs-real-report.mjs`. The Testnet guard and the Blind top-up moved from `regress-testnet.sh` to `scripts/testnet-common.sh`, used by both | TERBUKTI (both scripts run) |
+| Result | 24 transactions on 6 vaults: 24 `same`, 0 other | TERBUKTI |
+| `CLAUDE.md` | The Mainnet part now describes the read-only checks of PR 4 instead of `mainnet_checks_not_available` | TERBUKTI (read) |
+
+Rule for the reason: `state_moved` comes before the others, because the two
+results then do not describe the same state; `match` still compares the values.
+When a state read fails, `state_guard.unchanged` is `null` and the reason is the
+one of the values.
+
+Verification (TERBUKTI, 22 Dec 2026):
+
+- `cargo test -p sep56-vault-guard`: 226 passed (214 unit, 12 process).
+  `clippy --all-targets`: only the existing warning in `markdown.rs`. Web 110
+  and server 13 passed, lint 0 errors; neither was changed.
+- JSON regression without the flag, 9 fixtures, before = `27c30cc` (fresh),
+  after = `eb09e24`: identical, expected counts and exit codes. Hardened differed
+  once: one `preview_redeem` read failed in the "after" run and worked when it
+  was repeated (`redeem` INCONCLUSIVE). A fresh pair was identical.
+- BELUM in a real run: every reason other than `same`.
+
 ## 2026-12-21 — Read-only mode, PR 4 of 8 (Deliverable 1)
 
 Branch `sow2/read-only`, base `dev-sow2` at `367a920`. Design:

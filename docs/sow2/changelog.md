@@ -4,6 +4,40 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — A failed read is tried once more (Deliverable 1) — NOT MERGED
+
+Branch `sow2/read-retry`, base `dev-sow2` at `39d1787`. Stopped by the regression
+rule (below); the merge waits for a decision by Pandebu.
+
+| Item | What was done | Status |
+|---|---|---|
+| Second try | A call that only reads (16 functions, `READ_FUNCTIONS`) and fails without an error text is tried once more after 1 s. The second try always carries `--send=no`, so it cannot send anything | TERBUKTI (unit tests) |
+| Still failing | INCONCLUSIVE with the new code `read_failed` (before: `unclassified_error`); its message says that a call that only reads failed twice | TERBUKTI (unit tests) |
+| Not repeated | Transactions, deploys, a read stopped by the time limit, a read that failed with a text | TERBUKTI (unit tests; all 11 checks on a fake chain give the same results and the same transactions, none twice) |
+| Target reads for checks 8 to 11 | Still repeated once as a whole (PR 6), not twice; a second silent failure now also gives `read_failed` | TERBUKTI (unit tests) |
+| Seen in a real run | The second try is not visible in the output, and the regression keeps no command log | BELUM |
+
+Not covered: reads of preflight and of the vault summary, and the simulated
+`deposit`, `mint`, `withdraw` and `redeem` of the read-only mode.
+
+Tests: `cargo test` 273 passed (261 unit, 12 process), 1 ignored; clippy only the
+old warning; web 163, server 25, lint 0 errors, build works. TERBUKTI.
+
+Regression of the 9 fixtures, one run each, before `9ea9c4e` (same `cli/` as
+`39d1787`), after `5a3ef1d`. TERBUKTI:
+
+| Fixture | Result |
+|---|---|
+| reference, vault-a, vault-b, hardened, blind, positive-control, reverting-max, sep41-names | identical, expected counts and exit codes |
+| demo | different: `rounding_direction` PASS before, INCONCLUSIVE `unclassified_error` after |
+
+There was no PASS↔FAIL. The cause of the `demo` row is a `transfer` transaction that
+failed without a text, on the temporary copy. It is not a read, so the rule for
+repeats does not cover it, and the branch changes the shared call code that the
+check goes through. The run was therefore not repeated. The tests show that a
+`transfer` is still sent exactly once; that the failure was a passing Testnet
+problem is likely but BELUM.
+
 ## 2026-12-23 — README, SECURITY and draft release notes (Deliverable 3)
 
 Branch `sow2/docs-mainnet`, base `dev-sow2` at `9c776eb`. Documents only, so no

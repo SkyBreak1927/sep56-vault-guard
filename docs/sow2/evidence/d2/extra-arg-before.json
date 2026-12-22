@@ -1,0 +1,121 @@
+[
+  {
+    "name": "total_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "total_assets = 0",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "deposit",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "deposited 5000000 units of the underlying asset, minted 5000000 shares matching preview_deposit(), total_assets 0 -> 5000000; max_deposit=170141183460469231731687303715884105727, total_supply 0 -> 5000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "mint",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "minted 3000000 shares, pulled 3000000 assets matching preview_mint(), total_assets 5000000 -> 8000000; max_mint=170141183460469231731687303715884105727, total_supply 5000000 -> 8000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "withdraw",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "withdrew 2000000 units of the underlying asset, burned 2000000 shares matching preview_withdraw(), total_assets 8000000 -> 6000000; max_withdraw=8000000, total_supply 8000000 -> 6000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "redeem",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "redeemed 1000000 shares, received 1000000 assets matching preview_redeem(), total_assets 6000000 -> 5000000; max_redeem=6000000, total_supply 6000000 -> 5000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "convert_to_shares",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_shares(4000000) = 4000000, round-trip convert_to_assets(4000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 5000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "convert_to_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_assets(4000000) = 4000000, round-trip convert_to_shares(4000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 5000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "donation_attack",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "the deploy of the temporary copy failed for a reason the tool could not classify. No finding about the vault. No error text was available.",
+    "reason_code": "unclassified_error",
+    "reason": {
+      "code": "unclassified_error",
+      "message": "A call failed for a reason the tool could not classify. Not a finding about the vault. See detail. raw_error holds the error text when the CLI printed any, and is absent when it printed none."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "overflow_protection",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "the deploy of the temporary copy failed for a reason the tool could not classify. No finding about the vault. No error text was available.",
+    "reason_code": "unclassified_error",
+    "reason": {
+      "code": "unclassified_error",
+      "message": "A call failed for a reason the tool could not classify. Not a finding about the vault. See detail. raw_error holds the error text when the CLI printed any, and is absent when it printed none."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "rounding_direction",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "the deploy of the temporary copy failed for a reason the tool could not classify. No finding about the vault. No error text was available.",
+    "reason_code": "unclassified_error",
+    "reason": {
+      "code": "unclassified_error",
+      "message": "A call failed for a reason the tool could not classify. Not a finding about the vault. See detail. raw_error holds the error text when the CLI printed any, and is absent when it printed none."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "access_control_probing",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "the deploy of the temporary copy failed for a reason the tool could not classify. No finding about the vault. No error text was available.",
+    "reason_code": "unclassified_error",
+    "reason": {
+      "code": "unclassified_error",
+      "message": "A call failed for a reason the tool could not classify. Not a finding about the vault. See detail. raw_error holds the error text when the CLI printed any, and is absent when it printed none."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  }
+]

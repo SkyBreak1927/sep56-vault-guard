@@ -1,0 +1,95 @@
+# Release notes (draft)
+
+**Draft. No tag and no release exists for this text.** It describes `dev-sow2`
+after v0.5.0. The version number, the date and the binaries are open. Each item
+is marked **TERBUKTI** (run or tested) or **BELUM** (not shown yet); details are
+in [`changelog.md`](changelog.md).
+
+The tool checks 7 core SEP-56 functions and four basic security risks.
+
+## Read this first
+
+**A Testnet run of v0.5.0 can be sent to another network.** `STELLAR_RPC_URL`
+together with `STELLAR_NETWORK_PASSPHRASE`, or a local Stellar CLI network entry
+named `testnet` that points elsewhere, replaces the network the tool asks for.
+There is no record that this happened to anyone. This version removes the
+`STELLAR_*` variables from every `stellar` process and stops with
+`network_mismatch` when `testnet` is not Testnet. TERBUKTI (process tests). See
+[SECURITY.md](../../SECURITY.md#fixed-after-v050-a-testnet-run-could-be-sent-to-another-network).
+
+## New
+
+- **Mainnet read-only mode**, `--network mainnet`. Nothing is signed for or sent
+  to Mainnet. Three checks read the vault, four simulate the call, and the four
+  security checks run on a Testnet copy of the vault's code.
+  TERBUKTI in automated tests, and in real Mainnet runs that stopped at the
+  interface check. BELUM: a finished run on a Mainnet SEP-56 vault, because none
+  is known to the project.
+- **`--read-only` on Testnet**: the same mode, with the target only read and
+  simulated. TERBUKTI (9 fixtures, no change of `total_assets` or `total_supply`).
+- **Vault summary** at the start of the text and Markdown reports, and in
+  `--summary-file`. TERBUKTI on Testnet; BELUM on Mainnet.
+- **`--command-log`**: every `stellar` command of a run, one JSON line each,
+  with RPC URLs shortened. TERBUKTI.
+- **Web app**: a Mainnet option with a read-only notice, the vault summary, and a
+  message for each kind of run error. An input that looks like a secret key is
+  refused. TERBUKTI locally; BELUM on the live site.
+
+## Changed results
+
+- A contract without the SEP-56 functions the checks call stops before any check
+  with `unsupported_interface`, exit code 2. In v0.5.0 it gave FAIL rows and exit
+  code 1. TERBUKTI.
+- `access_control_probing` uses the parameter names the vault declares for
+  `approve` and `allowance`, so a vault with the SEP-41 names is now checked
+  instead of INCONCLUSIVE. Types that do not fit give NOT_APPLICABLE
+  `token_interface_mismatch`. TERBUKTI.
+- A constructor other than `(name, symbol, asset, decimals_offset)` gives
+  INCONCLUSIVE `constructor_mismatch` before anything is deployed, with both
+  argument lists. TERBUKTI.
+- A test account with too little of a custom token gives
+  `insufficient_token_balance` with the amounts, instead of `unclassified_error`.
+  TERBUKTI.
+- A `stellar` command that does not answer is stopped after 60 seconds
+  (`AEGIS_COMMAND_TIMEOUT_SECS`) and gives `rpc_timeout`; HTTP 429 gives
+  `rpc_rate_limited`. TERBUKTI (tests with a local server); BELUM for a real
+  provider's limit.
+
+On the 9 Testnet fixtures the only intended difference from v0.5.0 is the SEP-41
+Names Vault, which now passes `access_control_probing`. TERBUKTI.
+
+## Report format
+
+- JSON rows gain `mode`, `spec`, `runs_on`, and on rows that are not PASS
+  `reason {code, message}` and sometimes `raw_error`. No field was removed, and
+  the exit codes keep their meaning.
+- Markdown tables gain the columns `Mode`, `Spec` and `Runs on`, a
+  `## Vault summary` and a `## Reasons` section. A script that reads the table by
+  column position has to be adapted.
+
+## Behaviour to know when upgrading
+
+- `STELLAR_RPC_URL` and the other `STELLAR_*` network variables no longer reach a
+  run. To use a private Testnet RPC, set it in a local Stellar CLI network entry
+  named `testnet` that has the Testnet passphrase.
+- The backend answers with other HTTP codes than before, and takes `network`,
+  `depositor` and `holder`: see
+  [`release-notes-backend.md`](release-notes-backend.md). Mainnet runs need
+  `AEGIS_MAINNET_RPC_URL` on the server.
+
+## Limits
+
+- A simulation does not check signatures, and writes nothing.
+- A Testnet copy has the code of the Mainnet vault, not its state, its asset or
+  its history.
+- Events are not checked in any mode.
+- `donation_attack` tries one donation size.
+- A PASS describes the scenario that was run. It does not say that a vault is safe.
+
+## Before a release (open)
+
+- Merge `dev-sow2` into `main`, choose the version number, build and test the
+  three binaries.
+- Set `AEGIS_MAINNET_RPC_URL` on the backend, deploy the backend first and then
+  the web app.
+- A read-only run on the Mainnet demo vault and on an outside builder's vault.

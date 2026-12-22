@@ -19,7 +19,7 @@
 
 use serde::Serialize;
 
-use crate::interface::{self, Assessment, Mismatch, TokenArgs};
+use crate::interface::{self, Assessment, Constructor, Mismatch, TokenArgs};
 use crate::labels;
 use crate::net;
 use crate::rpc::{diagnose_info, diagnose_info_hash, run_stellar, ErrorClass, RpcError};
@@ -132,6 +132,8 @@ pub struct Preflight {
     /// The `approve`/`allowance` parameter names read from the target's spec
     /// during the interface probe, for `access_control_probing`.
     pub token_args: TokenArgs,
+    /// The target's constructor, from the same read, for the 4 security checks.
+    pub constructor: Constructor,
 }
 
 /// How to install a `stellar` the checker can actually start.
@@ -163,20 +165,21 @@ pub async fn run(vault: &str, accounts: &[&str]) -> Result<Preflight, PreflightE
     check_network(&net::testnet_flags(), net::TESTNET_PASSPHRASE, "testnet", vault).await?;
     check_vault_is_a_contract(vault).await?;
     let mut warnings = Vec::new();
-    let (warning, token_args) = check_interface(vault).await?;
+    let (warning, token_args, constructor) = check_interface(vault).await?;
     warnings.extend(warning);
     warnings.extend(check_balances(accounts).await);
-    Ok(Preflight { warnings, token_args })
+    Ok(Preflight { warnings, token_args, constructor })
 }
 
 /// (c2) The contract declares the SEP-56 functions the conformance checks call
 /// (see [`interface`]). A ledger read only: nothing is invoked. A spec that
 /// cannot be read is a warning, and the run goes ahead as before. The same
-/// read also yields the `approve`/`allowance` parameter names.
-async fn check_interface(vault: &str) -> Result<(Option<String>, TokenArgs), PreflightError> {
+/// read also yields the `approve`/`allowance` parameter names and the
+/// constructor's arguments.
+async fn check_interface(vault: &str) -> Result<(Option<String>, TokenArgs, Constructor), PreflightError> {
     let probe = interface::probe(vault).await;
     match probe.assessment {
-        Assessment::Complete => Ok((None, probe.token_args)),
+        Assessment::Complete => Ok((None, probe.token_args, probe.constructor)),
         Assessment::Incomplete { missing, mismatched } => {
             Err(PreflightError::unsupported_interface(vault, missing, mismatched))
         }
@@ -186,6 +189,7 @@ async fn check_interface(vault: &str) -> Result<(Option<String>, TokenArgs), Pre
                  run without that check"
             )),
             probe.token_args,
+            probe.constructor,
         )),
     }
 }

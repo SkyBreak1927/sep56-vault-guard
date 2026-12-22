@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::interface::{TokenArgNames, TokenArgs};
+use crate::interface::{Constructor, TokenArgNames, TokenArgs};
 use crate::rpc::{
     deploy_contract, diagnose_deploy, diagnose_info_hash, diagnose_invoke, diagnose_simulation,
     fetch_current_ledger_sequence, fetch_wasm_hash, invoke_contract, simulate_contract, Diagnosis,
@@ -278,13 +278,15 @@ fn verdict_with(subject: &Subject<'_>, diag: &Diagnosis, shortfall: Option<Short
             ),
             false,
         ),
+        // Only reached when the target's spec could not be read in preflight;
+        // otherwise `resolve_target_vault` stops before the deploy.
         (ErrorClass::ConstructorMismatch, Subject::Deploy) => (
-            "constructor_mismatch",
+            CONSTRUCTOR_MISMATCH,
             "this check deploys a temporary copy of the vault with the constructor arguments \
              --name, --symbol, --asset, --decimals_offset; the target vault's constructor does \
              not accept them, so the copy could not be deployed. No finding about the vault."
                 .to_string(),
-            true,
+            false,
         ),
         (ErrorClass::NotAStandardVault, Subject::Call { function, na_if_missing: true, .. }) => (
             "not_a_standard_vault",
@@ -1578,6 +1580,7 @@ pub async fn check_donation_attack(
     attacker_account: &str,
     victim_account: &str,
     simulate_target_reads: bool,
+    constructor: &Constructor,
 ) -> CheckResult {
     let name = "donation_attack".to_string();
     const ATTACKER_DUST_DEPOSIT: i128 = 1;
@@ -1586,7 +1589,7 @@ pub async fn check_donation_attack(
     const SHARE_TOLERANCE_PCT: i128 = 90;
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, attacker_account, simulate_target_reads).await {
+        match resolve_target_vault(target_vault, attacker_account, simulate_target_reads, constructor).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -1797,11 +1800,12 @@ pub async fn check_overflow_protection(
     target_vault: &str,
     deployer_account: &str,
     simulate_target_reads: bool,
+    constructor: &Constructor,
 ) -> CheckResult {
     let name = "overflow_protection".to_string();
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads).await {
+        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads, constructor).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -1964,6 +1968,7 @@ pub async fn check_rounding_direction(
     target_vault: &str,
     deployer_account: &str,
     simulate_target_reads: bool,
+    constructor: &Constructor,
 ) -> CheckResult {
     let name = "rounding_direction".to_string();
     const SEED_DEPOSIT: i128 = 1000;
@@ -1972,7 +1977,7 @@ pub async fn check_rounding_direction(
     const MINT_TEST_SHARES: i128 = 100;
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads).await {
+        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads, constructor).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -2205,6 +2210,7 @@ pub async fn check_access_control_probing(
     operator_account: &str,
     token_args: &TokenArgs,
     simulate_target_reads: bool,
+    constructor: &Constructor,
 ) -> CheckResult {
     let name = "access_control_probing".to_string();
     const SEED_DEPOSIT: i128 = 10_000_000;
@@ -2217,7 +2223,7 @@ pub async fn check_access_control_probing(
     const LIVE_UNTIL_LEDGER_HORIZON: u32 = 500_000;
 
     let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, owner_account, simulate_target_reads).await {
+        match resolve_target_vault(target_vault, owner_account, simulate_target_reads, constructor).await {
             Ok(triple) => triple,
             Err(detail) => return detail.finish(name, |m| m.to_string()),
         };
@@ -2561,10 +2567,15 @@ async fn read_max_by(
 ///
 /// With `simulate_target_reads` (the read-only mode) the three reads are
 /// simulations with `--send=no`, so no `invoke` reaches the target without it.
+///
+/// Last, `constructor` (from the preflight spec read) is compared with the
+/// arguments the checks can pass. A copy that could not be constructed is
+/// `Inconclusive` `constructor_mismatch` here, before anything is deployed.
 async fn resolve_target_vault(
     target_vault: &str,
     caller_account: &str,
     simulate_target_reads: bool,
+    constructor: &Constructor,
 ) -> Result<(String, String, u32), Stop> {
     let wasm_hash = wasm_hash_checked(target_vault).await?;
     let testnet = crate::net::testnet_flags();
@@ -2638,7 +2649,30 @@ async fn resolve_target_vault(
         }
     })?;
 
+    if let Some(why) = constructor.mismatch() {
+        return Err(constructor_stop(&why));
+    }
+
     Ok((wasm_hash, underlying_asset, decimals_offset))
+}
+
+/// `reason_code` when a temporary copy cannot be constructed with the
+/// arguments the tool can pass.
+const CONSTRUCTOR_MISMATCH: &str = "constructor_mismatch";
+
+/// The stop for a constructor that does not fit, known from the target's spec.
+/// Nothing was deployed. `why` names what the target needs and what the tool
+/// can pass.
+fn constructor_stop(why: &str) -> Stop {
+    Stop::Inconclusive {
+        reason: CONSTRUCTOR_MISMATCH,
+        detail: format!(
+            "this check needs a temporary copy of the vault, and the tool cannot construct one. \
+             {why} No copy was deployed. This is a limit of the tool, not a finding about the \
+             vault."
+        ),
+        raw: None,
+    }
 }
 
 /// Calls a single-argument preview function (`preview_deposit`,
@@ -2766,10 +2800,10 @@ For more information, try '--help'."####;
 
     // P3
     #[test]
-    fn p3_a_constructor_mismatch_is_not_applicable() {
+    fn p3_a_constructor_mismatch_is_inconclusive() {
         let d = diag(ErrorClass::ConstructorMismatch, Some(CONSTRUCTOR_TEXT), RetryNote::NotRetried);
         let r = result_of(verdict(&Subject::Deploy, &d).unwrap(), "unused");
-        assert_eq!(r.status, CheckStatus::NotApplicable);
+        assert_eq!(r.status, CheckStatus::Inconclusive);
         assert_eq!(r.reason_code, Some("constructor_mismatch"));
         assert!(r.detail.contains("--name, --symbol, --asset, --decimals_offset"));
         assert!(r.detail.contains("No finding about the vault"));
@@ -2876,7 +2910,7 @@ For more information, try '--help'."####;
         assert_eq!(CheckResult::fail("x".into(), "d".into()).reason_code, None);
         assert_eq!(CheckResult::pass("x".into(), "d".into()).reason_code, None);
         assert_eq!(CheckResult::inconclusive("x".into(), "network_error", "d".into()).reason_code, Some("network_error"));
-        assert_eq!(CheckResult::not_applicable("x".into(), "constructor_mismatch", "d".into()).reason_code, Some("constructor_mismatch"));
+        assert_eq!(CheckResult::not_applicable("x".into(), "not_a_standard_vault", "d".into()).reason_code, Some("not_a_standard_vault"));
     }
 
     #[test]

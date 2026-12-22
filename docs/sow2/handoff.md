@@ -9,9 +9,9 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `da31d40` | Berisi PR #56–#79. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `a37d906` | Berisi PR #56–#80, sebelum PR `sow2/constructor-args`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/web-summary`, PR ke `dev-sow2`; lihat
+Branch kerja yang terbuka: `sow2/constructor-args`, PR ke `dev-sow2`; lihat
 bagian 2. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
@@ -43,12 +43,15 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #77 | `27c30cc` | D1 PR 4 dari 8: `--read-only` (Testnet opsional, Mainnet selalu), `--depositor`/`--holder`, pemeriksaan 2–5 disimulasikan, `missing_input`, `insufficient_shares`, `security_checks_pending`; run Mainnet kini menjalankan pemeriksaan baca-saja setelah preflight. |
 | #78 | `5442eaf` | D1: `--compare-simulation` (tersembunyi, Testnet saja), `scripts/sim-vs-real-testnet.sh`, hasil enam vault di `sim-vs-real-testnet.md`; koreksi `CLAUDE.md` untuk Mainnet. |
 | #79 | `da31d40` | D1/D3: matriks cakupan 11 pemeriksaan per mode (`coverage-matrix.md`). Dokumen saja. |
-| `sow2/web-summary` | belum di-merge | D3: `summary` di respons server, kartu "Vault summary", pesan per `error_kind`, `## Vault summary` dan `## Reasons` di ekspor web. Testnet saja. |
+| #80 | `a37d906` | D3: `summary` di respons server, kartu "Vault summary", pesan per `error_kind`, `## Vault summary` dan `## Reasons` di ekspor web. Testnet saja. |
+| `sow2/constructor-args` | PR ini | D1 PR 5 dari 8 (F1 + F2): constructor target dibaca dari spec; yang tidak cocok jadi INCONCLUSIVE `constructor_mismatch` tanpa deploy, dengan daftar argumennya. Fixture Extra Argument Vault. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test -p sep56-vault-guard` | 236 lulus (224 unit, 12 tes proses); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/constructor-args` |
+| Regresi 9 fixture (JSON), before `a37d906` segar | kesembilannya identik, jumlah dan exit code sesuai | 22 Des 2026, branch `sow2/constructor-args` |
 | Web 127 lulus, lint 0 error, `npm run build` lolos; server 16 lulus | kode server dan web berubah, CLI tidak | 22 Des 2026, branch `sow2/web-summary` |
 | Uji e2e server + web lokal, CLI asli | Reference: `summary` tampil, 10 PASS 1 FAIL; Celengan: `vault_not_supported` (`changelog.md` 22 Des) | 22 Des 2026, branch `sow2/web-summary` |
 | `cargo test -p sep56-vault-guard` | 226 lulus (214 unit, 12 tes proses: 9 `mainnet_cli.rs`, 3 `rpc_errors.rs`); clippy hanya warning lama | 22 Des 2026, branch `sow2/sim-vs-real` |
@@ -110,7 +113,9 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   sana; yang diuji 429 untuk alamat yang sama.
 - Web live di `main` dengan keluaran CLI baru.
 - Tampilan `/docs/output` di browser.
-- Hasil checker untuk constructor yang butuh argumen tambahan.
+- Constructor dengan argumen tambahan bertipe option, atau `decimals_offset`
+  bertipe integer lain: aturan yang persis menolaknya (`constructor_mismatch`);
+  apakah Stellar CLI sebenarnya bisa men-deploy salinannya belum dicoba.
 - Aturan lama native XLM untuk saldo kurang belum pernah cocok di run nyata.
 - `.claude/launch.json` masih menunjuk `web/serve.ps1` yang tidak ada
   (TERBUKTI, dibaca); pakai `npm run dev` di `web/`.
@@ -126,6 +131,7 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
 PR 1 (#67), PR 2 (#71), PR 3 (#75) dan PR 4 (#77) sudah masuk `dev-sow2`.
+Keputusan untuk PR 5–7 ada di `design-mainnet-readonly.md` bagian 11.
 Sejak PR 4 run Mainnet menjalankan pemeriksaan
 baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
 `security_checks_pending` sampai PR 7.
@@ -133,7 +139,7 @@ baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
 | PR | Isi |
 |---|---|
 | 4 | Selesai (#77). |
-| 5 | F1 + F2: argumen constructor yang hilang atau salah tipe dilaporkan dengan teks CLI. |
+| 5 | Selesai di `sow2/constructor-args`: argumen constructor dari spec, `constructor_mismatch` INCONCLUSIVE sebelum deploy. |
 | 6 | F4: constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan. |
 | 7 | 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |
 | 8 | Script regresi, docs, contoh laporan, matriks cakupan, bukti Mainnet. |
@@ -223,6 +229,12 @@ Reference tidak).
 
 ## 10. Catatan lain
 
+- Fixture di luar set regresi: Extra Argument Vault
+  `CA2C5X74JTABF5HD6F2SWHQYRFJIEJLV5CBELQYIH66DH5LG65LMSPZW` (Testnet,
+  constructor juga butuh `admin`); diharapkan 7 PASS, 4 INCONCLUSIVE
+  `constructor_mismatch`, exit 3 (TERBUKTI, 22 Des 2026).
+- `docs/INTEGRATE.md` bagian 8 masih menulis "Testnet only. There is no option
+  to point the checker at another network"; sudah usang sejak #71. Untuk PR 8.
 - Fixture dan hasil yang diharapkan ada di tabel skenario `CLAUDE.md`. Celengan
   dan StellarBin dipakai untuk uji `unsupported_interface`; run ke keduanya
   berhenti di probe baca-saja.

@@ -309,7 +309,7 @@ mod tests {
             .mark_done("withdraw", CheckStatus::Inconclusive, Some("insufficient_token_balance"), None, "d3")
             .await;
         reporter
-            .mark_done("redeem", CheckStatus::NotApplicable, Some("constructor_mismatch"), None, "d4")
+            .mark_done("redeem", CheckStatus::NotApplicable, Some("not_a_standard_vault"), None, "d4")
             .await;
 
         let parsed: serde_json::Value =
@@ -336,7 +336,7 @@ mod tests {
         );
         assert_eq!(
             status_of("redeem"),
-            ("not_applicable".to_string(), Some(serde_json::json!("constructor_mismatch")))
+            ("not_applicable".to_string(), Some(serde_json::json!("not_a_standard_vault")))
         );
     }
 }

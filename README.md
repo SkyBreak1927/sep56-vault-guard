@@ -149,15 +149,15 @@ fresh instance from that same configuration, and attacks the copy. The target
 vault is only read.
 
 Because those copies are deployed from the target's own Wasm, the 4 security
-checks need the vault contract to accept a constructor of
+checks need the vault contract to declare a constructor of exactly
 `(name, symbol, asset, decimals_offset)` and to expose a `query_asset` function.
-A vault that does not is reported as `NOT_APPLICABLE` on those four checks, not
-as `FAIL`:
+A vault that does not is never reported as `FAIL` on those four checks:
 
-- a constructor that does not accept those arguments gives the reason code
-  `constructor_mismatch`;
+- another constructor gives `INCONCLUSIVE` with the reason code
+  `constructor_mismatch` (exit code `3` when nothing failed). The detail lists the
+  arguments the vault needs, and no copy is deployed;
 - a vault without `query_asset` (or whose underlying asset has no `decimals()`)
-  gives `not_a_standard_vault`.
+  gives `NOT_APPLICABLE` with `not_a_standard_vault`.
 
 The argument types, where each value comes from, and what a mismatch looks like
 are in [Constructor requirements for the security checks](docs/INTEGRATE.md#constructor-requirements-for-the-security-checks).
@@ -278,8 +278,8 @@ to testnet.
 Each check ends as `PASS`, `FAIL`, `INCONCLUSIVE` or `NOT_APPLICABLE`. An
 inconclusive check says the tool could not decide; it is not a finding about the
 vault. A not-applicable check does not fit this vault's design, for example a
-vault whose constructor does not take the arguments the security checks use to
-deploy their copy. In `--output json` a result with either of those two statuses
+vault without the `query_asset` function the security checks use to deploy their
+copy. In `--output json` a result with either of those two statuses
 also carries a `reason_code`.
 
 The summary line is `Summary: N checks, X passed, Y failed`. When there are

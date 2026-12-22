@@ -16,6 +16,14 @@ export interface ApiCheck {
   detail: string | null
   /** Machine-readable cause for inconclusive / not_applicable, e.g. `insufficient_token_balance`. */
   reason_code?: string | null
+  /** Set on finished checks that did not pass; absent on older backends. */
+  reason?: ApiReason | null
+}
+
+/** Why a check did not pass: a code and one fixed sentence. */
+export interface ApiReason {
+  code: string
+  message: string
 }
 
 /** The CLI's --output json shape, sent as `result` once a job completes. */
@@ -25,6 +33,33 @@ export interface ApiLegacyResult {
   status: 'PASS' | 'FAIL' | 'INCONCLUSIVE' | 'NOT_APPLICABLE'
   detail: string
   reason_code?: string | null
+  reason?: ApiReason | null
+  /** The error text of a failed call, when the CLI captured one. */
+  raw_error?: string | null
+}
+
+/** An on-chain amount: the integer, and the same number with its decimals applied when those are known. */
+export interface ApiAmount {
+  raw: string
+  formatted: string | null
+}
+
+/**
+ * The CLI's --summary-file: what the vault reported before the checks ran. A
+ * field that could not be read is null, with the cause under `unavailable`.
+ */
+export interface ApiVaultSummary {
+  vault: string
+  network: string
+  mode: string
+  underlying_asset: string | null
+  asset_symbol: string | null
+  asset_decimals: number | null
+  vault_decimals: number | null
+  total_assets: ApiAmount | null
+  total_supply: ApiAmount | null
+  share_price: ApiAmount | null
+  unavailable?: Record<string, string>
 }
 
 /** Build info the backend sends with a completed job (absent on older backends). */
@@ -60,6 +95,7 @@ export type JobUpdate =
       result?: ApiLegacyResult[]
       meta?: ApiMeta | null
       notice?: ApiNotice
+      summary?: ApiVaultSummary
     }
   | {
       status: 'error'
@@ -68,6 +104,7 @@ export type JobUpdate =
       error_kind?: ApiErrorKind
       retryable?: boolean
       preflight?: ApiPreflight
+      summary?: ApiVaultSummary
     }
 
 export class CheckerApiError extends Error {}
@@ -115,8 +152,8 @@ function jobFailureMessage(status: number) {
 /**
  * Polls one job. A run that ended without results (HTTP 200, 500, 502, 503 or
  * 504, with `error` in the body) comes back as `{ status: 'error' }`, not a
- * throw; so does an unknown or expired job (404). `error_kind`, `retryable`
- * and `preflight` are passed on when the backend sends them.
+ * throw; so does an unknown or expired job (404). `error_kind`, `retryable`,
+ * `preflight` and `summary` are passed on when the backend sends them.
  */
 export async function getJob(jobId: string): Promise<JobUpdate> {
   const { status, body } = await request(`/api/check/${encodeURIComponent(jobId)}`)
@@ -126,5 +163,6 @@ export async function getJob(jobId: string): Promise<JobUpdate> {
   if (typeof body.error_kind === 'string') update.error_kind = body.error_kind
   if (typeof body.retryable === 'boolean') update.retryable = body.retryable
   if (body.preflight && typeof body.preflight === 'object') update.preflight = body.preflight
+  if (body.summary && typeof body.summary === 'object') update.summary = body.summary
   return update
 }

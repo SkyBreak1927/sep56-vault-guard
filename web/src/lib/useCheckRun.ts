@@ -36,6 +36,22 @@ function applyChecks(checks: CheckRun['checks'], update: ApiCheck[]) {
     const settledAt = prev.settledAt ?? (FINAL_STATUSES.has(status) ? now : null)
     const group = isCheckGroup(c.group) ? c.group : prev.group
     next[c.id] = { status, detail: c.detail || null, settledAt, group }
+    if (c.reason?.code && c.reason.message) next[c.id].reason = c.reason
+  }
+  return next
+}
+
+/**
+ * Adds what only the CLI's --output json rows carry (`raw_error`, and `reason`
+ * when the snapshot had none) to checks already applied from the snapshot.
+ */
+function applyResultRows(checks: CheckRun['checks'], result: ApiLegacyResult[]) {
+  const next = { ...checks }
+  for (const row of result) {
+    const state = next[row.name]
+    if (!state) continue
+    const reason = state.reason ?? (row.reason?.code && row.reason.message ? row.reason : undefined)
+    if (reason || row.raw_error) next[row.name] = { ...state, ...(reason && { reason }), ...(row.raw_error && { rawError: row.raw_error }) }
   }
   return next
 }
@@ -108,11 +124,25 @@ export function useCheckRun() {
       if (job.status === 'complete') {
         const checks = job.checks ?? (job.result ? legacyToChecks(job.result) : [])
         const meta = job.meta ? { cliVersion: job.meta.cli_version ?? null, cliCommit: job.meta.cli_commit ?? null } : null
-        setRun((r) => ({ ...r, phase: 'done', message: 'Done.', completedAt: Date.now(), checks: applyChecks(r.checks, checks), meta }))
+        setRun((r) => ({
+          ...r,
+          phase: 'done',
+          message: 'Done.',
+          completedAt: Date.now(),
+          checks: applyResultRows(applyChecks(r.checks, checks), job.result ?? []),
+          meta,
+          summary: job.summary ?? null,
+        }))
         return
       }
 
-      setRun((r) => ({ ...r, checks: job.checks ? applyChecks(r.checks, job.checks) : r.checks }))
+      const error = job.error_kind && { kind: job.error_kind, retryable: job.retryable ?? false, preflight: job.preflight }
+      setRun((r) => ({
+        ...r,
+        checks: job.checks ? applyChecks(r.checks, job.checks) : r.checks,
+        summary: job.summary ?? null,
+        ...(error && { error }),
+      }))
       return fail(job.error)
     }
 

@@ -9,9 +9,9 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `5442eaf` | Berisi PR #56–#78. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `da31d40` | Berisi PR #56–#79. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/coverage-matrix`, PR ke `dev-sow2`; lihat
+Branch kerja yang terbuka: `sow2/web-summary`, PR ke `dev-sow2`; lihat
 bagian 2. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
@@ -42,12 +42,15 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #76 | `367a920` | D3: penguatan backend (kode HTTP, `error_kind`, `retryable`, `preflight`, `notice`; CLI `rpc_unavailable`, `rpc_timeout`, `rpc_rate_limited`, batas waktu per perintah). Catatan rilis: `release-notes-backend.md`. |
 | #77 | `27c30cc` | D1 PR 4 dari 8: `--read-only` (Testnet opsional, Mainnet selalu), `--depositor`/`--holder`, pemeriksaan 2–5 disimulasikan, `missing_input`, `insufficient_shares`, `security_checks_pending`; run Mainnet kini menjalankan pemeriksaan baca-saja setelah preflight. |
 | #78 | `5442eaf` | D1: `--compare-simulation` (tersembunyi, Testnet saja), `scripts/sim-vs-real-testnet.sh`, hasil enam vault di `sim-vs-real-testnet.md`; koreksi `CLAUDE.md` untuk Mainnet. |
-| `sow2/coverage-matrix` | belum di-merge | D1/D3: matriks cakupan 11 pemeriksaan per mode (`coverage-matrix.md`). Dokumen saja. |
+| #79 | `da31d40` | D1/D3: matriks cakupan 11 pemeriksaan per mode (`coverage-matrix.md`). Dokumen saja. |
+| `sow2/web-summary` | belum di-merge | D3: `summary` di respons server, kartu "Vault summary", pesan per `error_kind`, `## Vault summary` dan `## Reasons` di ekspor web. Testnet saja. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| Web 127 lulus, lint 0 error, `npm run build` lolos; server 16 lulus | kode server dan web berubah, CLI tidak | 22 Des 2026, branch `sow2/web-summary` |
+| Uji e2e server + web lokal, CLI asli | Reference: `summary` tampil, 10 PASS 1 FAIL; Celengan: `vault_not_supported` (`changelog.md` 22 Des) | 22 Des 2026, branch `sow2/web-summary` |
 | `cargo test -p sep56-vault-guard` | 226 lulus (214 unit, 12 tes proses: 9 `mainnet_cli.rs`, 3 `rpc_errors.rs`); clippy hanya warning lama | 22 Des 2026, branch `sow2/sim-vs-real` |
 | Web 110 lulus, lint 0 error; server 13 lulus | tidak diubah | 22 Des 2026, branch `sow2/sim-vs-real` |
 | Regresi 9 fixture (JSON), tanpa flag, before `27c30cc` segar | kesembilannya identik; Hardened berbeda sekali karena satu baca `preview_redeem` gagal di run "after", pasangan segar identik | 22 Des 2026, branch `sow2/sim-vs-real` |
@@ -73,8 +76,6 @@ Tes proses butuh Stellar CLI di PATH. Tes itu memakai RPC palsu di localhost
 dan config sementara, tetapi tidak dijalankan di CI: `release.yml` hanya
 membangun binary.
 
-Tidak dijalankan: `npm run build`.
-
 Run Mainnet baca-saja untuk PR #71 (TERBUKTI, 20 Des 2026) memakai RPC publik
 dan alamat publik acak yang bukan identitas lokal. Aset native memberi
 `vault_not_a_contract` dan satu kontrak non-SEP-56 memberi
@@ -99,8 +100,10 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   lain. Sejak PR #71 CLI membuangnya, sehingga RPC Testnet pribadi tidak bisa
   dipilih lewat env lagi.
 - Celah pembelokan Testnet masih ada di `main` dan v0.5.0 (bagian 6 butir 4).
-- Ringkasan vault di status file dan di web UI; field desain lain (name, hash
+- Ringkasan vault di status file; field desain lain (name, hash
   Wasm, `max_deposit`, jumlah fungsi SEP-56) belum ada di ringkasan.
+- Pesan web untuk `network_unavailable`, `timeout`, `checker_unavailable` dan
+  `bad_output`, dan kartu dengan field "Not available", hanya lewat unit test.
 - `behavior_mismatch` dan `interface_missing` hanya lewat unit test.
 - Uji end-to-end server lokal: TERBUKTI sejak `sow2/backend-errors` (21 Des
   2026). Antrean dengan dua klien berbeda (`queued`/`position`) tidak diuji di
@@ -145,8 +148,9 @@ baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
    - banner "All 11 checks passed" tanpa baris Scope;
    - `findings.ts` masih memakai "stroops" (salah untuk token kustom) dan teks
      lama "The victim still received a proportional share of the vault";
-   - web belum menampilkan `reason`, `mode`, `spec`, `runs_on` per baris, dan
-     ekspor JSON web belum memuat field baru.
+   - halaman hasil web belum menampilkan `reason`, `mode`, `spec`, `runs_on`
+     per baris; ekspor web memuat `reason` dan `raw_error` sejak
+     `sow2/web-summary`, tetapi belum `mode` dan `runs_on` per baris.
 4. **Celah keamanan di `main` dan v0.5.0 (belum diperbaiki di sana).**
    Perintah `--network testnet` bisa dibelokkan ke jaringan lain, termasuk
    Mainnet, lewat `STELLAR_RPC_URL` + `STELLAR_NETWORK_PASSPHRASE`, atau lewat
@@ -158,10 +162,11 @@ baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
 
 ## 7. Selisih antara `commitments.md` dan repo
 
-1. **`reason` di Markdown (CLI selesai, web belum).** Sejak `sow2/md-reason`,
+1. **`reason` di Markdown (selesai di CLI dan web).** Sejak `sow2/md-reason`,
    laporan Markdown CLI punya bagian `## Reasons`. Untuk preflight, reason-nya
    adalah `code` + `problem`, sama di JSON dan Markdown (keputusan Pandebu, 21
-   Des 2026). Ekspor Markdown web (`report.ts`) masih tanpa `reason` (BELUM).
+   Des 2026). Ekspor Markdown web (`report.ts`) memuatnya sejak
+   `sow2/web-summary` (TERBUKTI).
 2. **Passphrase Mainnet (selesai).** Komitmen: RPC URL dan passphrase adalah
    setelan. Sejak PR #71 ada `--network-passphrase`, yang hanya menerima
    passphrase Mainnet (TERBUKTI, dibaca di `preflight.rs`). Selisih dengan
@@ -180,10 +185,10 @@ baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
 | Item | Keadaan |
 |---|---|
 | Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Selesai (#78); hasil di `sim-vs-real-testnet.md`. 24 transaksi, 24 `same` (TERBUKTI, 22 Des 2026). |
-| Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web belum menampilkan field baru. |
+| Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web menampilkan `error_kind`, `retryable` dan `preflight` sejak `sow2/web-summary`; `notice` belum. |
 | Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
-| Web UI: opsi Mainnet, pemberitahuan baca-saja, ringkasan vault | Ditunda setelah CLI (D11); belum ada desain. |
-| Matriks cakupan publik | Selesai di `sow2/coverage-matrix` (belum di-merge): `coverage-matrix.md`. README perlu tautan ke sana (BELUM, sengaja tidak diubah di PR itu). Nomor baris di catatan kaki berlaku untuk `5442eaf`; perbarui saat PR 7 masuk. |
+| Web UI: opsi Mainnet, pemberitahuan baca-saja | Ditunda setelah CLI (D11); belum ada desain. Ringkasan vault selesai untuk Testnet di `sow2/web-summary`. |
+| Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README perlu tautan ke sana (BELUM, sengaja tidak diubah di PR itu). Nomor baris di catatan kaki berlaku untuk `5442eaf`; perbarui saat PR 7 masuk. |
 | Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
 | SECURITY.md (PR 8 hanya menyebut README dan docs lain), video demo, Completion Report | Belum direncanakan. |
 

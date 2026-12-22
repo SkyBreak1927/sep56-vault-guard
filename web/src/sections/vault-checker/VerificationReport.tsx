@@ -3,12 +3,15 @@ import { CHECK_DEFS, CHECK_GROUPS, type CheckDef, type CheckStatus } from '@/con
 import { siteLinks } from '@/config/site'
 import { describeCheck, passCaveat } from '@/lib/findings'
 import { buildReport, downloadReport, summaryLines, type ReportFormat } from '@/lib/report'
+import { describeRunError } from '@/lib/runError'
 import type { CheckRun } from '@/lib/types'
 import { allSettled, countSettled, countStatuses, defsInGroup, formatDuration, useElapsed } from '@/lib/useCheckRun'
 import { CopyButton } from '@/components/CopyButton'
 import { AlertIcon, ArrowRightIcon, ChevronRightIcon, DownloadIcon } from '@/components/Icons'
 import { StatusBadge } from '@/components/StatusBadge'
 import { accentOutlineButton, fieldLabel, panel } from '@/components/styles'
+import { RunErrorPanel } from './RunErrorPanel'
+import { VaultSummaryCard } from './VaultSummaryCard'
 
 const FORMATS: { id: ReportFormat; label: string }[] = [
   { id: 'json', label: 'JSON' },
@@ -86,7 +89,10 @@ function RunBanner({ run }: { run: CheckRun }) {
   let title: string
   let tone: string
   let sub: string
-  if (run.phase === 'error') {
+  const known = run.phase === 'error' ? describeRunError(run) : null
+  if (known) {
+    ;({ status, title, tone, sub } = known)
+  } else if (run.phase === 'error') {
     status = 'fail'
     title = 'Run failed'
     tone = 'text-fail'
@@ -374,6 +380,10 @@ export function VerificationReport({ run }: { run: CheckRun }) {
       </div>
 
       <RunBanner run={run} />
+
+      {run.phase === 'error' && <RunErrorPanel run={run} />}
+
+      {run.summary && <VaultSummaryCard summary={run.summary} />}
 
       {run.phase !== 'error' && (
         <div className="grid grid-cols-1 gap-space-xl lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-0">

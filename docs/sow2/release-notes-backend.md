@@ -73,8 +73,10 @@ All TERBUKTI on 21 Dec 2026; details and every e2e step in `changelog.md`,
 ## Not done (BELUM)
 
 - A real rate limit from a Testnet RPC provider.
-- The web app does not show `error_kind`, `retryable`, `preflight` or `notice`
-  yet; it only passes them on (`api.ts`). The docs pages of the web app
+- The web app does not show `notice` yet; it only passes it on (`api.ts`). Since
+  `sow2/web-summary` (22 Dec 2026) it shows `error_kind`, `retryable` and
+  `preflight`, and a response can also carry `summary`, the vault summary read
+  before the checks. The docs pages of the web app
   (`web/src/docs/pages/output.ts`, `preflight.ts`) do not list
   `rpc_timeout`, `rpc_rate_limited` and `rpc_unavailable` yet.
 - The Horizon reads (`fetch_current_ledger_sequence`, the balance read in

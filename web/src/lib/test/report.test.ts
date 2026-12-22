@@ -3,6 +3,7 @@ import { CHECK_DEFS } from '@/config/checks'
 import { buildReport, downloadReport } from '../report'
 import { summaryLines, summaryTitle } from '../report'
 import type { CheckRun, CheckState } from '../types'
+import { emptySummary, fullSummary } from './summaryFixtures'
 
 const T0 = Date.parse('2026-01-01T00:00:00Z')
 const VAULT = 'CABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -212,6 +213,83 @@ describe('downloadReport', () => {
 
     downloadReport(run, 'md')
     expect(await blob!.text()).toContain('- Checker: sep56-vault-guard version unknown\n')
+  })
+
+  it('adds the vault summary table before the results, as the CLI report does', async () => {
+    downloadReport(makeRun({ summary: fullSummary }), 'md')
+    const md = await blob!.text()
+
+    expect(md).toContain(
+      [
+        '## Vault summary',
+        '',
+        'Read with simulated calls before the checks ran, so these are the values at the start of the run.',
+        '',
+        '| Field | Value |',
+        '|---|---|',
+        `| Underlying asset | \`${fullSummary.underlying_asset}\` |`,
+        '| Asset symbol | B\\_LIND |',
+        '| Asset decimals | 7 |',
+        '| Vault decimals | 10 |',
+        '| Total assets | 1.2500000 B\\_LIND (raw 12500000) |',
+        '| Total supply (shares) | 1.2500000000 (raw 12500000000) |',
+        '| Share price (assets per 1 share) | 1.0000000 B\\_LIND (raw 10000000) |',
+        '',
+        '## Core function checks',
+      ].join('\n'),
+    )
+  })
+
+  it('says why a summary field is missing', async () => {
+    downloadReport(makeRun({ summary: emptySummary }), 'md')
+    expect(await blob!.text()).toContain('| Underlying asset | unavailable: \\`query\\_asset\\` on the vault could not be read |')
+  })
+
+  it('lists the reason and the raw error of each check that did not pass, after the tables', async () => {
+    const message = 'A call failed. raw_error holds the text.'
+    downloadReport(
+      makeRun({}, {
+        deposit: { status: 'pass', detail: 'ok' },
+        mint: { status: 'inconclusive', reason: { code: 'unclassified_error', message }, rawError: 'line 1\n```\nline 3\n' },
+        donation_attack: { status: 'fail', reason: { code: 'security_finding', message: 'See detail.' } },
+      }),
+      'md',
+    )
+    const md = await blob!.text()
+
+    expect(md).toContain(
+      [
+        '## Reasons',
+        '',
+        '- 03 `mint` INCONCLUSIVE: `unclassified_error` A call failed. raw\\_error holds the text.',
+        '',
+        '  Raw error:',
+        '',
+        '  ````text',
+        '  line 1',
+        '  ```',
+        '  line 3',
+        '  ````',
+        '',
+        '- 08 `donation_attack` FAIL: `security_finding` See detail.',
+        '',
+        '_Timestamps',
+      ].join('\n'),
+    )
+    expect(md.indexOf('## Basic security checks')).toBeLessThan(md.indexOf('## Reasons'))
+  })
+
+  it('has neither section when the backend sent no summary and no reasons', async () => {
+    downloadReport(run, 'md')
+    const md = await blob!.text()
+    expect(md).not.toContain('## Vault summary')
+    expect(md).not.toContain('## Reasons')
+
+    downloadReport(run, 'json')
+    const json = JSON.parse(await blob!.text())
+    expect(json).not.toHaveProperty('vault_summary')
+    expect(json.checks[0]).not.toHaveProperty('reason')
+    expect(json.checks[0]).not.toHaveProperty('raw_error')
   })
 
   it('removes the temporary link and revokes its URL', () => {

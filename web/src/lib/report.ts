@@ -1,5 +1,6 @@
 import { CHECK_DEFS, type CheckGroup, type CheckStatus } from '@/config/checks'
 import type { CheckRun } from './types'
+import { summaryRows } from './vaultSummary'
 import { countStatuses, defsInGroup } from './useCheckRun'
 
 export type ReportFormat = 'json' | 'md'
@@ -67,6 +68,7 @@ export function buildReport(run: CheckRun) {
       groups: { conformance: groupProgress(run, 'conformance'), security: groupProgress(run, 'security') },
       title: summaryTitle(counts, CHECK_DEFS.length),
     },
+    vault_summary: run.summary ?? undefined,
     checks: CHECK_DEFS.map((def, i) => {
       const state = run.checks[def.id]
       return {
@@ -77,6 +79,9 @@ export function buildReport(run: CheckRun) {
         status: state.status,
         detail: state.detail,
         settled_at: state.settledAt ? new Date(state.settledAt).toISOString() : null,
+        // Left out of the file when the backend did not send them.
+        reason: state.reason,
+        raw_error: state.rawError,
       }
     }),
     timing_note: 'Timestamps are recorded by the browser while polling the backend every 5 s, so each is accurate to about 5 s.',
@@ -84,6 +89,53 @@ export function buildReport(run: CheckRun) {
 }
 
 export type Report = ReturnType<typeof buildReport>
+
+/** Escapes what Markdown would act on and keeps the text on one line, as the CLI's report does. */
+const escapeMd = (text: string) => text.replace(/[\\`*_[\]<>|]/g, '\\$&').replace(/\s*[\r\n]+/g, ' ')
+
+const codeSpan = (text: string) => (/[`\r\n]/.test(text) ? escapeMd(text) : `\`${text}\``)
+
+/** The CLI's `## Vault summary` table; nothing without a summary. */
+function vaultSummaryLines(summary: Report['vault_summary']) {
+  if (!summary) return []
+  const rows = summaryRows(summary).map(({ id, label, value, raw, reason }) => {
+    if (value === null) return `| ${label} | ${escapeMd(`unavailable: ${reason}`)} |`
+    if (id === 'underlying_asset') return `| ${label} | ${codeSpan(value)} |`
+    return `| ${label} | ${escapeMd(raw ? `${value} (raw ${raw})` : value)} |`
+  })
+  return [
+    '## Vault summary',
+    '',
+    'Read with simulated calls before the checks ran, so these are the values at the start of the run.',
+    '',
+    '| Field | Value |',
+    '|---|---|',
+    ...rows,
+    '',
+  ]
+}
+
+/**
+ * The CLI's `## Reasons` section: one item per check that has a reason, with
+ * the raw error text in a code block of its own. Nothing when none has one.
+ */
+function reasonLines(checks: Report['checks']) {
+  const lines: string[] = []
+  for (const c of checks) {
+    if (!c.reason) continue
+    lines.push(`- ${String(c.number).padStart(2, '0')} ${codeSpan(c.id)} ${c.status.toUpperCase()}: ${codeSpan(c.reason.code)} ${escapeMd(c.reason.message)}`)
+    if (c.raw_error) {
+      // Longer than any run of backticks in the text, so the text cannot close the block.
+      const longest = Math.max(2, ...(c.raw_error.match(/`+/g) ?? []).map((run) => run.length))
+      const fence = '`'.repeat(longest + 1)
+      const text = c.raw_error.replace(/\r?\n$/, '').split(/\r?\n/)
+      lines.push('', '  Raw error:', '', `  ${fence}text`, ...text.map((line) => `  ${line}`), `  ${fence}`, '')
+    }
+  }
+  if (lines.length === 0) return []
+  if (lines.at(-1) !== '') lines.push('')
+  return ['## Reasons', '', ...lines]
+}
 
 function reportMarkdown(data: Report) {
   const lines = [
@@ -101,6 +153,7 @@ function reportMarkdown(data: Report) {
     `- Result: ${data.summary.title}`,
     ...summaryLines(data.summary).map((line) => `- ${line}`),
     '',
+    ...vaultSummaryLines(data.vault_summary),
   ]
   for (const [group, title] of [['conformance', 'Core function checks'], ['security', 'Basic security checks']]) {
     lines.push(`## ${title}`, '', '| # | Check | Status | Settled at | Detail |', '|---|---|---|---|---|')
@@ -110,7 +163,7 @@ function reportMarkdown(data: Report) {
     }
     lines.push('')
   }
-  lines.push(`_${data.timing_note}_`, '')
+  lines.push(...reasonLines(data.checks), `_${data.timing_note}_`, '')
   return lines.join('\n')
 }
 

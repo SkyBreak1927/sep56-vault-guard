@@ -151,7 +151,8 @@ impl CheckResult {
 /// same text as before plus the raw error on its own; the other two carry the
 /// new status, its reason code and its detail.
 #[allow(dead_code)]
-pub(crate) enum Stop {
+#[derive(Clone)]
+pub enum Stop {
     Fail(String),
     CommandFail { message: String, raw: Option<String> },
     Inconclusive { reason: &'static str, detail: String, raw: Option<String> },
@@ -1540,7 +1541,7 @@ async fn convert_to_assets(
 /// This check is self-contained: it deploys its own throwaway vault
 /// instance rather than touching `target_vault` itself. The wasm hash,
 /// underlying asset, and decimals_offset are all resolved from
-/// `target_vault` first (via [`resolve_target_vault`]), so the throwaway
+/// the target vault first (via [`read_target`]), so the throwaway
 /// instance matches whatever vault is actually being checked — not a
 /// hardcoded reference — and this check can be re-run against any SEP-56
 /// vault regardless of its configured decimals_offset.
@@ -1576,11 +1577,9 @@ async fn convert_to_assets(
 /// (e.g. it's a Stellar Asset Contract or otherwise not a valid Soroban
 /// vault), the check fails with a clear error rather than panicking.
 pub async fn check_donation_attack(
-    target_vault: &str,
+    target: &TargetRead,
     attacker_account: &str,
     victim_account: &str,
-    simulate_target_reads: bool,
-    constructor: &Constructor,
 ) -> CheckResult {
     let name = "donation_attack".to_string();
     const ATTACKER_DUST_DEPOSIT: i128 = 1;
@@ -1588,11 +1587,10 @@ pub async fn check_donation_attack(
     const VICTIM_DEPOSIT: i128 = 5_000_000;
     const SHARE_TOLERANCE_PCT: i128 = 90;
 
-    let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, attacker_account, simulate_target_reads, constructor).await {
-            Ok(triple) => triple,
-            Err(detail) => return detail.finish(name, |m| m.to_string()),
-        };
+    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+        Ok(source) => source.clone(),
+        Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
+    };
 
     let constructor_args = vec![
         "--name".to_string(),
@@ -1796,19 +1794,13 @@ pub async fn check_donation_attack(
 /// Vault A, `decimals_offset = 6`) or one using a non-SAC custom asset.
 /// This was caught by testing a vault combining both (`decimals_offset =
 /// 3`, a custom Soroban token) as a deliberate blind generalization test.
-pub async fn check_overflow_protection(
-    target_vault: &str,
-    deployer_account: &str,
-    simulate_target_reads: bool,
-    constructor: &Constructor,
-) -> CheckResult {
+pub async fn check_overflow_protection(target: &TargetRead, deployer_account: &str) -> CheckResult {
     let name = "overflow_protection".to_string();
 
-    let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads, constructor).await {
-            Ok(triple) => triple,
-            Err(detail) => return detail.finish(name, |m| m.to_string()),
-        };
+    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+        Ok(source) => source.clone(),
+        Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
+    };
 
     let constructor_args = vec![
         "--name".to_string(),
@@ -1964,23 +1956,17 @@ pub async fn check_overflow_protection(
 ///
 /// PASS only if both Test A and Test B hold exactly; FAIL with a specific
 /// detail identifying which comparison broke.
-pub async fn check_rounding_direction(
-    target_vault: &str,
-    deployer_account: &str,
-    simulate_target_reads: bool,
-    constructor: &Constructor,
-) -> CheckResult {
+pub async fn check_rounding_direction(target: &TargetRead, deployer_account: &str) -> CheckResult {
     let name = "rounding_direction".to_string();
     const SEED_DEPOSIT: i128 = 1000;
     const DONATION: i128 = 500;
     const DEPOSIT_TEST_ASSETS: i128 = 100;
     const MINT_TEST_SHARES: i128 = 100;
 
-    let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, deployer_account, simulate_target_reads, constructor).await {
-            Ok(triple) => triple,
-            Err(detail) => return detail.finish(name, |m| m.to_string()),
-        };
+    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+        Ok(source) => source.clone(),
+        Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
+    };
 
     let constructor_args = vec![
         "--name".to_string(),
@@ -2205,12 +2191,10 @@ pub async fn check_rounding_direction(
 /// detail identifying which step diverged. An unauthorized withdrawal
 /// succeeding (step 2 or step 5) is the most severe possible finding.
 pub async fn check_access_control_probing(
-    target_vault: &str,
+    target: &TargetRead,
     owner_account: &str,
     operator_account: &str,
     token_args: &TokenArgs,
-    simulate_target_reads: bool,
-    constructor: &Constructor,
 ) -> CheckResult {
     let name = "access_control_probing".to_string();
     const SEED_DEPOSIT: i128 = 10_000_000;
@@ -2222,15 +2206,14 @@ pub async fn check_access_control_probing(
     const EXCEEDING_ASSET_MULTIPLIER: i128 = 3;
     const LIVE_UNTIL_LEDGER_HORIZON: u32 = 500_000;
 
-    let (wasm_hash, underlying_asset, decimals_offset) =
-        match resolve_target_vault(target_vault, owner_account, simulate_target_reads, constructor).await {
-            Ok(triple) => triple,
-            Err(detail) => return detail.finish(name, |m| m.to_string()),
-        };
+    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+        Ok(source) => source.clone(),
+        Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
+    };
 
     // The clone runs the target's Wasm, so approve/allowance take the names
     // the target's spec declares (read once in preflight). Checked before
-    // anything is deployed, and after `resolve_target_vault`, so a vault this
+    // anything is deployed, and after the shared target reads, so a vault this
     // check does not cover for another reason keeps that reason.
     let token_names = match token_args {
         Ok(names) => names,
@@ -2548,6 +2531,55 @@ async fn read_max_by(
     }
 }
 
+/// What a temporary copy of the target is deployed from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopySource {
+    pub wasm_hash: String,
+    pub underlying_asset: String,
+    pub decimals_offset: u32,
+}
+
+/// The target reads shared by the 4 security checks. An `Err` is why no copy
+/// can be deployed, and becomes the result of each of the four.
+pub type TargetRead = Result<CopySource, Stop>;
+
+/// Pause before the target reads are tried a second time.
+const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 1 } else { 3000 });
+
+/// [`resolve_target_vault`] for the 4 security checks together: made once per
+/// run, before they start, and its result is handed to each of them.
+///
+/// When it ends for a reason that is likely to pass (see [`is_transient`]) it
+/// is tried once more after a short pause; the second result stands. Every step
+/// is a read, so repeating it changes nothing.
+pub async fn read_target(
+    target_vault: &str,
+    caller_account: &str,
+    simulate_target_reads: bool,
+    constructor: &Constructor,
+) -> TargetRead {
+    let first = resolve_target_vault(target_vault, caller_account, simulate_target_reads, constructor).await;
+    match first {
+        Err(stop) if is_transient(&stop) => {
+            tokio::time::sleep(READ_RETRY_PAUSE).await;
+            resolve_target_vault(target_vault, caller_account, simulate_target_reads, constructor).await
+        }
+        other => other,
+    }
+}
+
+/// True for a read that failed because the RPC was not reached or answered
+/// HTTP 429, and for one that failed without any error text (seen on Testnet
+/// for single reads that worked when repeated). A command stopped by the time
+/// limit is not repeated.
+fn is_transient(stop: &Stop) -> bool {
+    match stop {
+        Stop::Inconclusive { reason: "network_error" | "rpc_rate_limited", .. } => true,
+        Stop::Inconclusive { reason: "unclassified_error", raw, .. } => raw.is_none(),
+        _ => false,
+    }
+}
+
 /// Resolves the wasm hash, underlying asset, and actual `decimals_offset`
 /// of `target_vault`, so the self-contained adversarial checks can deploy
 /// their own throwaway instances that match the *exact* configuration of
@@ -2576,7 +2608,7 @@ async fn resolve_target_vault(
     caller_account: &str,
     simulate_target_reads: bool,
     constructor: &Constructor,
-) -> Result<(String, String, u32), Stop> {
+) -> TargetRead {
     let wasm_hash = wasm_hash_checked(target_vault).await?;
     let testnet = crate::net::testnet_flags();
     let caller = if simulate_target_reads {
@@ -2653,7 +2685,7 @@ async fn resolve_target_vault(
         return Err(constructor_stop(&why));
     }
 
-    Ok((wasm_hash, underlying_asset, decimals_offset))
+    Ok(CopySource { wasm_hash, underlying_asset, decimals_offset })
 }
 
 /// `reason_code` when a temporary copy cannot be constructed with the

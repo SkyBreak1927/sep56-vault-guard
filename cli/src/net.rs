@@ -884,10 +884,11 @@ mod tests {
         checks::check_redeem(TARGET, "alice").await;
         checks::check_convert_to_shares(TARGET, "alice").await;
         checks::check_convert_to_assets(TARGET, "alice").await;
-        checks::check_donation_attack(TARGET, "grace", "bob", false, &Constructor::Unknown).await;
-        checks::check_overflow_protection(TARGET, "carol", false, &Constructor::Unknown).await;
-        checks::check_rounding_direction(TARGET, "dave", false, &Constructor::Unknown).await;
-        checks::check_access_control_probing(TARGET, "erin", "frank", &token_names(), false, &Constructor::Unknown).await;
+        let target = checks::read_target(TARGET, "grace", false, &Constructor::Unknown).await;
+        checks::check_donation_attack(&target, "grace", "bob").await;
+        checks::check_overflow_protection(&target, "carol").await;
+        checks::check_rounding_direction(&target, "dave").await;
+        checks::check_access_control_probing(&target, "erin", "frank", &token_names()).await;
         testing::take_calls()
     }
 

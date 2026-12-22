@@ -607,33 +607,36 @@ async fn main() {
     // trips. See the account constants above for how the sequence-number race
     // this would otherwise cause is avoided. Each is wrapped in `run_tracked`,
     // so its status file entry updates the instant *that* check finishes.
+    //
+    // Those reads of the target are the same for all four, so they are made
+    // once, first; when they end in an error, each of the four reports it and
+    // nothing is deployed. The conformance sequence does not wait for them.
     let security = async {
+        let target = checks::read_target(vault, DONATION_ATTACKER_ACCOUNT, read_only, &constructor).await;
         tokio::join!(
             run_tracked(
                 &status_reporter,
                 "donation_attack",
-                checks::check_donation_attack(vault, DONATION_ATTACKER_ACCOUNT, VICTIM_ACCOUNT, read_only, &constructor),
+                checks::check_donation_attack(&target, DONATION_ATTACKER_ACCOUNT, VICTIM_ACCOUNT),
             ),
             run_tracked(
                 &status_reporter,
                 "overflow_protection",
-                checks::check_overflow_protection(vault, OVERFLOW_DEPLOYER_ACCOUNT, read_only, &constructor),
+                checks::check_overflow_protection(&target, OVERFLOW_DEPLOYER_ACCOUNT),
             ),
             run_tracked(
                 &status_reporter,
                 "rounding_direction",
-                checks::check_rounding_direction(vault, ROUNDING_DEPLOYER_ACCOUNT, read_only, &constructor),
+                checks::check_rounding_direction(&target, ROUNDING_DEPLOYER_ACCOUNT),
             ),
             run_tracked(
                 &status_reporter,
                 "access_control_probing",
                 checks::check_access_control_probing(
-                    vault,
+                    &target,
                     ACCESS_OWNER_ACCOUNT,
                     ACCESS_OPERATOR_ACCOUNT,
                     &token_args,
-                    read_only,
-                    &constructor,
                 ),
             ),
         )
@@ -870,15 +873,16 @@ mod tests {
         let unread = interface::Constructor::Unknown;
         for check in 0..4 {
             testing::install(fake_vault("100000000", "7"));
+            let target = checks::read_target(VAULT, "grace", true, &unread).await;
             let _ = match check {
-                0 => checks::check_donation_attack(VAULT, "grace", "bob", true, &unread).await,
-                1 => checks::check_overflow_protection(VAULT, "carol", true, &unread).await,
-                2 => checks::check_rounding_direction(VAULT, "dave", true, &unread).await,
-                _ => checks::check_access_control_probing(VAULT, "erin", "frank", &tokens, true, &unread).await,
+                0 => checks::check_donation_attack(&target, "grace", "bob").await,
+                1 => checks::check_overflow_protection(&target, "carol").await,
+                2 => checks::check_rounding_direction(&target, "dave").await,
+                _ => checks::check_access_control_probing(&target, "erin", "frank", &tokens).await,
             };
             let calls = testing::take_calls();
             let target = invokes_of(&calls, VAULT);
-            assert!(!target.is_empty() || check == 3, "check {check} read nothing of the target");
+            assert!(!target.is_empty(), "check {check} read nothing of the target");
             for call in target {
                 assert_simulated(call);
             }
@@ -889,6 +893,129 @@ mod tests {
         }
     }
 
+    /// The 4 security checks with the given target reads.
+    async fn security_with(target: &checks::TargetRead, tokens: &interface::TokenArgs) -> [CheckResult; 4] {
+        [
+            checks::check_donation_attack(target, "grace", "bob").await,
+            checks::check_overflow_protection(target, "carol").await,
+            checks::check_rounding_direction(target, "dave").await,
+            checks::check_access_control_probing(target, "erin", "frank", tokens).await,
+        ]
+    }
+
+    fn silent_failure() -> rpc::RpcError {
+        rpc::RpcError::CommandFailed { exit_code: Some(1), stderr: String::new() }
+    }
+
+    fn unreachable() -> rpc::RpcError {
+        rpc::RpcError::CommandFailed { exit_code: Some(1), stderr: "❌ error: client error (Connect)".to_string() }
+    }
+
+    /// Reads the target with `stellar` failing the first `failures` commands
+    /// that name `word`; returns the reads and the commands that were run.
+    async fn read_with_failures(word: &'static str, failures: usize, error: fn() -> rpc::RpcError) -> (checks::TargetRead, Vec<Vec<String>>) {
+        let mut left = failures;
+        let mut vault = fake_vault("100000000", "7");
+        testing::install(move |args| {
+            if left > 0 && args.iter().any(|a| a == word) {
+                left -= 1;
+                return Err(error());
+            }
+            vault(args)
+        });
+        let target = checks::read_target(VAULT, "grace", false, &interface::Constructor::Unknown).await;
+        (target, testing::take_calls())
+    }
+
+    #[tokio::test]
+    async fn the_target_is_read_once_for_all_four_security_checks() {
+        let tokens: interface::TokenArgs = Err("not read in this test".to_string());
+        testing::install(fake_vault("100000000", "7"));
+        let target = checks::read_target(VAULT, "grace", false, &interface::Constructor::Unknown).await;
+        security_with(&target, &tokens).await;
+        let calls = testing::take_calls();
+        let hash_reads = calls.iter().filter(|c| c[1] == "info" && c.iter().any(|a| a == VAULT)).count();
+        assert_eq!(hash_reads, 1);
+        let on_target: Vec<&str> = invokes_of(&calls, VAULT)
+            .iter()
+            .map(|c| c[c.iter().position(|a| a == "--").unwrap() + 1].as_str())
+            .collect();
+        assert_eq!(on_target, ["query_asset", "decimals"]);
+        assert_eq!(calls.iter().filter(|c| c[1] == "deploy").count(), 3, "access control stops at its token names");
+    }
+
+    #[tokio::test]
+    async fn a_read_that_works_the_second_time_is_enough() {
+        for word in ["hash", "query_asset", "decimals"] {
+            let (target, _) = read_with_failures(word, 1, unreachable).await;
+            let source = target.unwrap_or_else(|stop| panic!("{word}: {stop}"));
+            assert_eq!((source.underlying_asset.as_str(), source.decimals_offset), (ASSET, 0));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failure_without_any_text_is_tried_once_more() {
+        // The first call fails silently and its repeat works, so the cause is unknown.
+        let (target, calls) = read_with_failures("query_asset", 1, silent_failure).await;
+        assert!(target.is_ok());
+        assert_eq!(calls.iter().filter(|c| c.iter().any(|a| a == "hash")).count(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_network_ends_all_four_as_network_error_without_a_deploy() {
+        let tokens: interface::TokenArgs = Err("not read in this test".to_string());
+        for word in ["hash", "query_asset", "decimals"] {
+            let (target, calls) = read_with_failures(word, usize::MAX, unreachable).await;
+            let tries = calls.iter().filter(|c| c.iter().any(|a| a == word)).count();
+            assert_eq!(tries, 2, "{word}: one retry, not more");
+            testing::install(fake_vault("100000000", "7"));
+            let results = security_with(&target, &tokens).await;
+            assert!(testing::take_calls().is_empty(), "nothing runs after the reads failed");
+            for r in &results {
+                assert_eq!((r.status, r.reason_code), (CheckStatus::Inconclusive, Some("network_error")), "{word}: {}", r.name);
+            }
+            assert_eq!(exit_code(&tally(&results)), 3);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rate_limit_is_tried_again_and_keeps_its_reason() {
+        let refused = || rpc::RpcError::CommandFailed { exit_code: Some(1), stderr: "❌ error: Request rejected `429`".to_string() };
+        let (target, calls) = read_with_failures("hash", usize::MAX, refused).await;
+        assert_eq!(calls.len(), 2);
+        assert!(matches!(target, Err(checks::Stop::Inconclusive { reason: "rpc_rate_limited", .. })));
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_read_is_not_repeated() {
+        let (target, calls) = read_with_failures("hash", usize::MAX, || rpc::RpcError::Timeout { secs: 60 }).await;
+        assert_eq!(calls.len(), 1);
+        assert!(matches!(target, Err(checks::Stop::Inconclusive { reason: "rpc_timeout", .. })));
+    }
+
+    #[tokio::test]
+    async fn a_target_without_query_asset_is_not_retried_and_stays_not_applicable() {
+        let tokens: interface::TokenArgs = Err("not read in this test".to_string());
+        let missing = || rpc::RpcError::CommandFailed { exit_code: Some(2), stderr: "error: unrecognized subcommand 'query_asset'".to_string() };
+        let (target, calls) = read_with_failures("query_asset", usize::MAX, missing).await;
+        assert_eq!(calls.len(), 2, "the hash and query_asset, once each");
+        for r in security_with(&target, &tokens).await {
+            assert_eq!((r.status, r.reason_code), (CheckStatus::NotApplicable, Some("not_a_standard_vault")));
+        }
+    }
+
+    /// The conformance checks do not depend on the shared reads.
+    #[tokio::test]
+    async fn conformance_runs_when_the_shared_reads_fail() {
+        let (target, _) = read_with_failures("hash", usize::MAX, unreachable).await;
+        assert!(target.is_err());
+        testing::install(fake_vault("100000000", "7"));
+        let results = conformance_in(&plan(net::testnet_flags(), Some(DEPOSITOR), Some(HOLDER)), labels::MODE_TESTNET_READ_ONLY).await;
+        testing::take_calls();
+        assert_eq!(results.len(), 7);
+        assert!(results.iter().all(|r| r.status == CheckStatus::Pass));
+    }
+
     /// A constructor the tool cannot call ends all four security checks before
     /// any deploy, INCONCLUSIVE, with the target's own argument list.
     #[tokio::test]
@@ -896,12 +1023,8 @@ mod tests {
         let tokens: interface::TokenArgs = Err("not read in this test".to_string());
         let needs_admin = interface::constructor_of(include_str!("../testdata/interface/extra-arg.json"));
         testing::install(fake_vault("100000000", "7"));
-        let results = [
-            checks::check_donation_attack(VAULT, "grace", "bob", false, &needs_admin).await,
-            checks::check_overflow_protection(VAULT, "carol", false, &needs_admin).await,
-            checks::check_rounding_direction(VAULT, "dave", false, &needs_admin).await,
-            checks::check_access_control_probing(VAULT, "erin", "frank", &tokens, false, &needs_admin).await,
-        ];
+        let target = checks::read_target(VAULT, "grace", false, &needs_admin).await;
+        let results = security_with(&target, &tokens).await;
         let calls = testing::take_calls();
         for r in &results {
             assert_eq!(r.status, CheckStatus::Inconclusive, "{}: {}", r.name, r.detail);

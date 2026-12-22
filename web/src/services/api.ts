@@ -72,7 +72,7 @@ export interface ApiMeta {
  * Why a job ended without results. Sent by newer backends only; an older one
  * sends `status: 'error'` and `error` alone, which stays enough.
  */
-export type ApiErrorKind = 'vault_not_supported' | 'network_unavailable' | 'checker_unavailable' | 'timeout' | 'bad_output'
+export type ApiErrorKind = 'vault_not_supported' | 'network_unavailable' | 'mainnet_unavailable' | 'checker_unavailable' | 'timeout' | 'bad_output'
 
 /** The CLI's preflight answer, sent with `vault_not_supported`. */
 export interface ApiPreflight {
@@ -107,7 +107,20 @@ export type JobUpdate =
       summary?: ApiVaultSummary
     }
 
-export class CheckerApiError extends Error {}
+export type Network = 'testnet' | 'mainnet'
+
+/** How to run the checks; without it, a normal Testnet run. */
+export interface RunOptions {
+  network: Network
+  /** Mainnet only: public addresses the calls are simulated from. */
+  depositor?: string
+  holder?: string
+}
+
+export class CheckerApiError extends Error {
+  /** Set when the backend refused to start the run and said what kind of problem it is. */
+  kind?: ApiErrorKind
+}
 
 async function request(path: string, init?: RequestInit) {
   if (!API_BASE) throw new CheckerApiError('The checker backend is not configured (NEXT_PUBLIC_API_BASE is unset).')
@@ -129,13 +142,21 @@ function startFailureMessage(status: number) {
 }
 
 /** Queues a run; resolves with the job id and, if it is waiting, its queue position. */
-export async function startCheck(vault: string): Promise<{ jobId: string; position: number | null }> {
+export async function startCheck(vault: string, options?: RunOptions): Promise<{ jobId: string; position: number | null }> {
   const { ok, status, body } = await request('/api/check', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ vault }),
+    body: JSON.stringify(options?.network === 'mainnet' ? { vault, ...options } : { vault }),
   })
-  if (!ok || typeof body.jobId !== 'string') throw new CheckerApiError(body.error || startFailureMessage(status))
+  if (!ok || typeof body.jobId !== 'string') {
+    const error = new CheckerApiError(body.error || startFailureMessage(status))
+    if (body.error_kind === 'mainnet_unavailable') error.kind = body.error_kind
+    throw error
+  }
+  // A backend from before the Mainnet option ignores `network` and runs on Testnet.
+  if (options?.network === 'mainnet' && body.network !== 'mainnet') {
+    throw new CheckerApiError('This checker backend does not support Mainnet yet. No Mainnet result was produced.')
+  }
   return { jobId: body.jobId, position: body.queued ? body.position : null }
 }
 

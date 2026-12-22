@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CHECK_DEFS, CHECK_STATUSES, FINAL_STATUSES, type CheckGroup, type CheckStatus } from '@/config/checks'
-import { getJob, startCheck, type ApiCheck, type ApiLegacyResult } from '@/services/api'
+import { getJob, startCheck, type ApiCheck, type ApiLegacyResult, type CheckerApiError } from '@/services/api'
 import type { CheckRun } from './types'
 
 const initialRun: CheckRun = {
@@ -85,21 +85,25 @@ export function useCheckRun() {
 
   useEffect(() => () => void runToken.current++, [])
 
-  const start = useCallback(async (vault: string) => {
+  const start = useCallback(async (...args: Parameters<typeof startCheck>) => {
+    const [vault, options] = args
     const token = ++runToken.current
     const stale = () => token !== runToken.current
     const fail = (message: string) => setRun((r) => ({ ...r, phase: 'error', message, completedAt: Date.now() }))
 
-    setRun({ ...initialRun, phase: 'running', vault, message: 'Starting checks… this can take about a minute or longer.', startedAt: Date.now() })
+    setRun({ ...initialRun, phase: 'running', vault, network: options?.network ?? 'testnet', message: 'Starting checks… this can take about a minute or longer.', startedAt: Date.now() })
 
     let jobId: string
     try {
-      const started = await startCheck(vault)
+      const started = await startCheck(...args)
       jobId = started.jobId
       if (stale()) return
       if (started.position) setRun((r) => ({ ...r, message: `Waiting in queue — position ${started.position}` }))
     } catch (err) {
-      if (!stale()) fail((err as Error).message)
+      if (stale()) return
+      const { message, kind } = err as CheckerApiError
+      if (kind) setRun((r) => ({ ...r, error: { kind, retryable: false } }))
+      fail(message)
       return
     }
 

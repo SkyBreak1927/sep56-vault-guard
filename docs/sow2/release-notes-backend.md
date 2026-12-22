@@ -31,6 +31,21 @@ finished had no `notice`. `POST /api/check` is unchanged (202, 400, 429 for a
 second job from the same address or more than 5 requests a minute, 503 when
 the queue is full).
 
+### Added on 23 Dec 2026 (`sow2/web-mainnet`)
+
+`POST /api/check` also takes `network` (`testnet` by default, or `mainnet`) and,
+for Mainnet, optional `depositor` and `holder`. The 202 answer carries
+`network`. New answers:
+
+| Outcome | HTTP | `error_kind` | `retryable` |
+|---|---|---|---|
+| Mainnet asked for, `AEGIS_MAINNET_RPC_URL` not set | 503 | `mainnet_unavailable` | `false` |
+| An input that looks like a secret key or recovery phrase | 400 | `secret_refused` | |
+| An address with a wrong checksum or of the wrong kind, another network, an account on Testnet, a body that is not JSON | 400 | | |
+
+Before, an address with a wrong checksum got a job that ended
+`vault_not_supported`. TERBUKTI (server tests).
+
 ## CLI changes behind it
 
 | Change | Status |

@@ -44,6 +44,18 @@ export function summaryLines(summary: Summary) {
   return lines
 }
 
+/** What a run on each network did, for the Markdown report. */
+const NETWORK_TEXT = {
+  testnet: {
+    mode: '- Mode: Testnet. The 7 conformance checks send real transactions to the target vault with Testnet funds and change its state. The 4 security checks run on a temporary copy; the target is only read.',
+    scope: 'checks 7 core SEP-56 functions and four basic security risks, on Testnet.',
+  },
+  mainnet: {
+    mode: "- Mode: Mainnet, read-only. Nothing is signed or sent, and the vault is not changed. deposit, mint, withdraw and redeem are simulated; signatures are not checked. The 4 security checks are not run from the web app; the CLI can run them on a temporary Testnet copy of the vault's code.",
+    scope: 'checks 7 core SEP-56 functions on Mainnet, read-only. The four basic security risks were not checked in this run.',
+  },
+} as const
+
 export function buildReport(run: CheckRun) {
   const counts = countStatuses(run)
   const startedAt = run.startedAt ?? 0
@@ -51,7 +63,7 @@ export function buildReport(run: CheckRun) {
   return {
     tool: 'Aegis Vault',
     vault: run.vault ?? '',
-    network: 'testnet',
+    network: run.network ?? 'testnet',
     spec: SPEC_REFERENCE,
     cli_version: run.meta?.cliVersion ?? null,
     cli_commit: run.meta?.cliCommit ?? null,
@@ -143,10 +155,10 @@ function reportMarkdown(data: Report) {
     '',
     `- Vault: \`${data.vault}\``,
     `- Network: ${data.network}`,
-    '- Mode: Testnet. The 7 conformance checks send real transactions to the target vault with Testnet funds and change its state. The 4 security checks run on a temporary copy; the target is only read.',
+    NETWORK_TEXT[data.network].mode,
     `- Spec: ${data.spec}`,
     `- Checker: sep56-vault-guard ${data.cli_version ?? 'version unknown'}${data.cli_commit ? ` (commit ${data.cli_commit})` : ''}`,
-    '- Scope: checks 7 core SEP-56 functions and four basic security risks, on Testnet. Events are not checked. A result describes the scenarios that were run; it is not a statement that the vault is safe or correct.',
+    `- Scope: ${NETWORK_TEXT[data.network].scope} Events are not checked. A result describes the scenarios that were run; it is not a statement that the vault is safe or correct.`,
     `- Started: ${data.started_at}`,
     `- Completed: ${data.completed_at}`,
     `- Duration: ${data.duration_seconds} s`,

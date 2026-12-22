@@ -1,19 +1,22 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { SHOWCASE_VAULTS, VAULT_ADDRESS_RE } from '@/config/checks'
 import { siteLinks } from '@/config/site'
+import { looksLikeSecret, SECRET_REFUSED } from '@/lib/addressInput'
+import type { RunOptions } from '@/services/api'
 import { ArrowRightIcon, ContractIcon, ShieldCheckIcon } from '@/components/Icons'
 import { Section } from '@/components/Section'
 import { Select, type SelectOption } from '@/components/Select'
 import { field, fieldLabel, panel, primaryButton } from '@/components/styles'
+import { invalidAccounts, MainnetAccounts, MainnetNotice, type AccountErrors, type AccountName } from './MainnetOptions'
 import { WalkthroughPlayer } from './WalkthroughPlayer'
 
 const DEFAULT_HINT = 'Stellar contract address — starts with "C", 56 characters.'
 const INVALID_HINT = 'Invalid address — must start with "C" and be 56 characters long.'
 
-// Only testnet is wired up; the others are listed so the roadmap is visible.
+// Futurenet is not wired up; it is listed so the roadmap is visible.
 const NETWORKS: SelectOption[] = [
   { value: 'testnet', label: 'Testnet' },
-  { value: 'mainnet', label: 'Mainnet', disabled: true, hint: 'Soon' },
+  { value: 'mainnet', label: 'Mainnet', hint: 'Read-only' },
   { value: 'futurenet', label: 'Futurenet', disabled: true, hint: 'Soon' },
 ]
 
@@ -21,14 +24,20 @@ const DEMO_OPTIONS: SelectOption[] = SHOWCASE_VAULTS.map((vault) => ({ value: va
 
 interface RunFormProps {
   running: boolean
-  onRun: (vault: string) => void
+  onRun: (vault: string, options?: RunOptions) => void
 }
 
 export function RunForm({ running, onRun }: RunFormProps) {
   const [demo, setDemo] = useState(SHOWCASE_VAULTS[0].address)
   const [address, setAddress] = useState('')
   const [invalid, setInvalid] = useState(false)
+  // What was typed looked like a secret: it is dropped, and the hint says so.
+  const [secretRefused, setSecretRefused] = useState(false)
   const [network, setNetwork] = useState('testnet')
+  const mainnet = network === 'mainnet'
+  // Mainnet only: public addresses the calls are simulated from.
+  const [accounts, setAccounts] = useState({ depositor: '', holder: '' })
+  const [accountErrors, setAccountErrors] = useState<AccountErrors>({})
   // Own-vault runs stay disabled until the visitor accepts the testnet warning.
   const [consented, setConsented] = useState(false)
   // Set when Run is pressed without consent; cleared once the box is checked.
@@ -46,9 +55,10 @@ export function RunForm({ running, onRun }: RunFormProps) {
   const demoNote = SHOWCASE_VAULTS.find((vault) => vault.address === demo)?.note
   const ownRunning = running && source === 'own'
 
-  const run = (vault: string, from: 'demo' | 'own') => {
+  const run = (vault: string, from: 'demo' | 'own', options?: RunOptions) => {
     setSource(from)
-    onRun(vault)
+    if (options) onRun(vault, options)
+    else onRun(vault)
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     document.getElementById('results')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
   }
@@ -66,14 +76,42 @@ export function RunForm({ running, onRun }: RunFormProps) {
     }
   }
 
+  const changeAccount = (name: AccountName, value: string) => {
+    const secret = looksLikeSecret(value)
+    setAccounts((current) => ({ ...current, [name]: secret ? '' : value }))
+    setAccountErrors((current) => ({ ...current, [name]: secret ? 'secret' : undefined }))
+  }
+
+  const submitMainnet = () => {
+    const errors = invalidAccounts(accounts)
+    // A refused secret stays marked; its field is empty, so it does not block the run.
+    setAccountErrors((current) => ({
+      ...Object.fromEntries(Object.entries(current).filter(([, error]) => error === 'secret')),
+      ...errors,
+    }))
+    if (!valid) setInvalid(true)
+    if (!valid || Object.keys(errors).length > 0) return
+    const depositor = accounts.depositor.trim()
+    const holder = accounts.holder.trim()
+    run(trimmed, 'own', { network: 'mainnet', ...(depositor && { depositor }), ...(holder && { holder }) })
+  }
+
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (mainnet) return submitMainnet()
     // Report both problems at once rather than one per click.
     if (!valid) setInvalid(true)
     if (!consented) nudgeConsent()
     if (!valid || !consented) return
     run(trimmed, 'own')
   }
+
+  // On Mainnet more fields follow, so the hint moves up to its own field.
+  const hint = (
+    <p id={hintId} className={`text-body-sm ${invalid || secretRefused ? 'text-fail' : 'text-muted'}`} aria-live="polite">
+      {secretRefused ? SECRET_REFUSED : invalid ? INVALID_HINT : DEFAULT_HINT}
+    </p>
+  )
 
   return (
     <Section
@@ -132,19 +170,21 @@ export function RunForm({ running, onRun }: RunFormProps) {
         >
           <div className="flex flex-col justify-between gap-space-md md:flex-row md:items-start">
             <PathHeading title="Already have a vault?" video={siteLinks.checkVideo}>
-              Paste your deployed SEP-56 vault address and run the full check suite.
+              {mainnet
+                ? 'Paste your deployed SEP-56 vault address and run the checks that only read it.'
+                : 'Paste your deployed SEP-56 vault address and run the full check suite.'}
             </PathHeading>
             <p className="flex flex-none items-center gap-space-sm">
               <span className="font-mono text-code-sm text-muted">Environment:</span>
               <span className="inline-flex items-center gap-1.5 rounded border border-line bg-surface px-2 py-1 font-mono text-code-sm text-fg">
                 <span className="size-1.5 rounded-full bg-pass motion-safe:animate-pulse" aria-hidden="true" />
-                Stellar Testnet
+                {mainnet ? 'Mainnet · Read-only' : 'Stellar Testnet'}
               </span>
             </p>
           </div>
 
           <div className="flex flex-col gap-space-sm">
-            <div className="grid grid-cols-1 items-end gap-3 lg:grid-cols-[minmax(0,1fr)_15rem_12.5rem]">
+            <div className={`grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_15rem_12.5rem] ${mainnet ? 'items-start' : 'items-end'}`}>
               <div className="flex flex-col gap-space-xs">
                 <label htmlFor="vault-input" className={fieldLabel}>
                   Contract address
@@ -156,13 +196,15 @@ export function RunForm({ running, onRun }: RunFormProps) {
                     spellCheck={false}
                     autoComplete="off"
                     placeholder="Paste your vault contract address here"
-                    className={`${field} h-11 pr-9 font-mono text-code-md ${invalid ? 'border-fail-base/60' : ''}`}
+                    className={`${field} h-11 pr-9 font-mono text-code-md ${invalid || secretRefused ? 'border-fail-base/60' : ''}`}
                     value={address}
                     disabled={running}
-                    aria-invalid={invalid || undefined}
+                    aria-invalid={invalid || secretRefused || undefined}
                     aria-describedby={hintId}
                     onChange={(e) => {
-                      setAddress(e.target.value)
+                      const secret = looksLikeSecret(e.target.value)
+                      setAddress(secret ? '' : e.target.value)
+                      setSecretRefused(secret)
                       setInvalid(false)
                     }}
                   />
@@ -172,9 +214,10 @@ export function RunForm({ running, onRun }: RunFormProps) {
                     <ContractIcon className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-subtle" />
                   )}
                 </div>
+                {mainnet && hint}
               </div>
 
-              <div className="flex flex-col gap-space-xs">
+              <div className={`flex flex-col gap-space-xs ${mainnet ? 'lg:col-span-2' : ''}`}>
                 <label id={networkLabelId} htmlFor="network-select" className={fieldLabel}>
                   Network
                 </label>
@@ -191,39 +234,52 @@ export function RunForm({ running, onRun }: RunFormProps) {
 
               {/* Directly above Run: in the stacked mobile layout it follows the fields; on desktop
                   the fields and Run share a row, so it moves above that row. */}
-              <ConsentNotice
-                className="max-lg:mt-space-sm lg:order-first lg:col-span-3 lg:mb-space-sm"
-                checked={consented}
-                disabled={running}
-                needed={consentNeeded}
-                boxRef={consentBox}
-                inputRef={consentInput}
-                onChange={(checked) => {
-                  setConsented(checked)
-                  if (checked) setConsentNeeded(false)
-                }}
-              />
+              {mainnet ? (
+                <>
+                  <MainnetNotice className="max-lg:mt-space-sm lg:order-first lg:col-span-3 lg:mb-space-sm" />
+                  <MainnetAccounts
+                    className="mt-space-sm lg:col-span-3"
+                    values={accounts}
+                    errors={accountErrors}
+                    disabled={running}
+                    onChange={changeAccount}
+                  />
+                </>
+              ) : (
+                <ConsentNotice
+                  className="max-lg:mt-space-sm lg:order-first lg:col-span-3 lg:mb-space-sm"
+                  checked={consented}
+                  disabled={running}
+                  needed={consentNeeded}
+                  boxRef={consentBox}
+                  inputRef={consentInput}
+                  onChange={(checked) => {
+                    setConsented(checked)
+                    if (checked) setConsentNeeded(false)
+                  }}
+                />
+              )}
 
               {/* Without consent the button stays inactive but still takes the click (aria-disabled,
                   not disabled), so pressing it can point at the consent box instead of doing nothing. */}
               <button
                 type="submit"
-                className={`${primaryButton} h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+                className={`${primaryButton} h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${mainnet ? 'lg:col-start-3' : ''}`}
                 disabled={running}
-                aria-disabled={!running && !consented ? true : undefined}
+                aria-disabled={!running && !mainnet && !consented ? true : undefined}
               >
                 {ownRunning ? 'Running…' : 'Check My Vault'}
                 {!ownRunning && <ArrowRightIcon className="size-4" />}
               </button>
             </div>
 
-            <p id={hintId} className={`text-body-sm ${invalid ? 'text-fail' : 'text-muted'}`} aria-live="polite">
-              {invalid ? INVALID_HINT : DEFAULT_HINT}
-            </p>
-            <p className="text-body-sm text-pretty text-muted">
-              The 7 conformance checks make real deposit, mint, withdraw and redeem calls on the target vault with Testnet
-              funds; only the four security checks use a temporary copy.
-            </p>
+            {!mainnet && hint}
+            {!mainnet && (
+              <p className="text-body-sm text-pretty text-muted">
+                The 7 conformance checks make real deposit, mint, withdraw and redeem calls on the target vault with Testnet
+                funds; only the four security checks use a temporary copy.
+              </p>
+            )}
           </div>
         </form>
       </div>

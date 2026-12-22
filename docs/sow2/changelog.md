@@ -4,6 +4,38 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — Mainnet option in the web app (Deliverable 3)
+
+Branch `sow2/web-mainnet`, base `dev-sow2` at `77108c9`. The CLI is unchanged.
+
+| Item | What was done | Status |
+|---|---|---|
+| `POST /api/check` | Takes `network` (`testnet` by default, or `mainnet`) and, for Mainnet, optional `depositor` and `holder` (public keys). The answer names the network, so the web app notices an older backend that would run on Testnet | TERBUKTI (server and web tests) |
+| Mainnet run | `--network mainnet`, `--rpc-url` from `AEGIS_MAINNET_RPC_URL`, a new public key that belongs to nobody as the source, and always `--skip-security-copy`. The RPC URL is kept out of logs and answers | TERBUKTI (server tests; local e2e) |
+| No RPC configured | HTTP 503 `mainnet_unavailable`, `retryable: false`, no job | TERBUKTI (tests; local e2e) |
+| Secret keys and recovery phrases | Refused by the form (the field is emptied) and by the server in any field: "Never paste a secret key". Not logged and not repeated, also when the body is not JSON | TERBUKTI (tests; local e2e; browser) |
+| Addresses | The server checks the checksum and the kind of every `C…` and `G…` address | TERBUKTI (server tests) |
+| Web form | Testnet stays the default and unchanged. Mainnet shows a read-only notice in place of the Testnet consent box, the two optional addresses, and a link to the coverage matrix | TERBUKTI (component tests; browser) |
+| Results | Badge "Mainnet · Read-only"; the four security rows say that the CLI can run them on a Testnet copy; `missing_input` names the address to enter; the exports carry the network and a Mainnet mode line | TERBUKTI (component and unit tests; browser with a mocked answer) |
+
+Verification (23 Dec 2026):
+
+- Server 25 passed (9 new), web 163 (36 new), lint 0 errors and the same 3
+  warnings, `npm run build` works. `cargo test`: 267 passed. TERBUKTI.
+- No regression run: `cli/`, `contracts/` and `Cargo.lock` are the same as on
+  `dev-sow2`. TERBUKTI (`git diff` is empty).
+- Local server with the real CLI. TERBUKTI. Testnet Reference Vault: 10 PASS, 1
+  FAIL (`donation_attack`), with `summary`. Mainnet `CDXELK3C…O4IF`: HTTP 200
+  `vault_not_supported` (`unsupported_interface`). Mainnet without the variable:
+  503 `mainnet_unavailable`. An input shaped like a secret key: 400.
+- No horizontal scroll at 375, 768, 1024 and 1440 px, no console error.
+  `/impeccable critique` and `polish` on the new components, one context; the
+  detector found nothing. Screenshots: `sep56-binaries/web-mainnet-20261223/`
+  (outside the repo).
+- BELUM: a finished Mainnet run in the browser with real results (no SEP-56 vault
+  is known on Mainnet; the results view was seen with a mocked answer); the
+  live site and backend.
+
 ## 2026-12-23 — Cost of the Testnet copy and the account that pays (Deliverable 1)
 
 Branch `sow2/copy-funding`, base `dev-sow2` at `c2875df`. Measurements:

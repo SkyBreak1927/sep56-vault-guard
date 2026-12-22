@@ -1,5 +1,5 @@
 import type { CheckGroup, CheckStatus } from '@/config/checks'
-import type { ApiErrorKind, ApiPreflight, ApiReason, ApiVaultSummary } from '@/services/api'
+import type { ApiErrorKind, ApiPreflight, ApiReason, ApiVaultSummary, Network } from '@/services/api'
 
 export interface CheckState {
   status: CheckStatus
@@ -36,6 +36,8 @@ export interface RunError {
 export interface CheckRun {
   phase: RunPhase
   vault: string | null
+  /** The network the run was started for; absent means Testnet. */
+  network?: Network
   message: string | null
   startedAt: number | null
   /** Set when the run stops, whether it completed or errored. */

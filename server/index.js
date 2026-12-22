@@ -1,4 +1,4 @@
-const { randomUUID } = require('crypto');
+const { generateKeyPairSync, randomUUID } = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const fsp = require('fs/promises');
@@ -8,6 +8,8 @@ const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
+
+const { SECRET_MESSAGE, containsSecret, encodeAddress, isAddress } = require('./input');
 
 const PORT = process.env.PORT || 3000;
 const CLI_BINARY = process.env.CLI_BINARY_PATH || 'sep56-vault-guard';
@@ -40,6 +42,8 @@ const ERROR_KINDS = {
   // The Testnet RPC could not be reached during preflight (CLI code
   // `rpc_unavailable`). Says nothing about the vault; try again later.
   network_unavailable: { http: 503, retryable: true },
+  // This server has no Mainnet RPC (AEGIS_MAINNET_RPC_URL is not set).
+  mainnet_unavailable: { http: 503, retryable: false },
   // The checker itself is not set up right (no `stellar`, missing identities,
   // a network entry that points elsewhere, the process could not start).
   checker_unavailable: { http: 500, retryable: false },
@@ -63,6 +67,7 @@ const STDERR_LIMIT = 2000;
 function errorKindOfPreflight(code) {
   if (VAULT_NOT_SUPPORTED_CODES.has(code)) return 'vault_not_supported';
   if (code === 'rpc_unavailable') return 'network_unavailable';
+  if (code === 'mainnet_rpc_missing') return 'mainnet_unavailable';
   return 'checker_unavailable';
 }
 
@@ -80,9 +85,46 @@ function networkInconclusive(result) {
   return result.filter((row) => row && row.status === 'INCONCLUSIVE' && NETWORK_REASON_CODES.has(row.reason_code)).length;
 }
 
-// Stellar StrKey contract addresses: 'C' followed by 55 base32 characters
-// (56 chars total, e.g. CAPH3KBZTQQCCP6QD5DRXFFFRAMTQVAGBTW5TLHEHLNJMXY7GKGIJBNQ).
-const VAULT_ADDRESS_RE = /^C[A-Z2-7]{55}$/;
+// The Mainnet RPC endpoint, or undefined. Its path or query can hold a provider
+// key, so it is never logged and is removed from every text sent to a client.
+function mainnetRpcUrl() {
+  return (process.env.AEGIS_MAINNET_RPC_URL || '').trim() || undefined;
+}
+
+function withoutRpcUrl(text) {
+  const url = mainnetRpcUrl();
+  return url ? text.split(url).join('[Mainnet RPC]') : text;
+}
+
+// A public key that belongs to nobody, for the simulated calls of one Mainnet
+// run. The private half is dropped here and never leaves this function.
+function throwawayPublicKey() {
+  const { publicKey } = generateKeyPairSync('ed25519');
+  return encodeAddress('G', publicKey.export({ type: 'spki', format: 'der' }).subarray(-32));
+}
+
+// The CLI arguments of one run. Everything in it is validated or made here.
+function cliArgs({ vault, network, depositor, holder, statusFilePath }) {
+  const args = [
+    '--vault', vault,
+    '--output', 'json',
+    '--status-file', statusFilePath,
+    '--summary-file', summaryPathFor(statusFilePath),
+  ];
+  if (network !== 'mainnet') return args;
+  // Read-only: the CLI signs and sends nothing on Mainnet. The security checks
+  // would send transactions on Testnet, to a copy of the vault's code, which
+  // costs thousands of Testnet XLM; a run from the web always leaves them out.
+  args.push(
+    '--network', 'mainnet',
+    '--rpc-url', mainnetRpcUrl(),
+    '--source-address', throwawayPublicKey(),
+    '--skip-security-copy'
+  );
+  if (depositor) args.push('--depositor', depositor);
+  if (holder) args.push('--holder', holder);
+  return args;
+}
 
 // Where the CLI's --status-file JSON snapshots (one per in-flight job) are
 // written. Created up front so the first job doesn't race directory
@@ -95,9 +137,9 @@ fs.mkdirSync(STATUS_DIR, { recursive: true });
 // commit from Render's RENDER_GIT_COMMIT when present. Either is null when
 // unknown (an older CLI without --version, or a host that sets no commit).
 // On Windows a `.cmd` or `.bat` file (the fake CLI in server/test) can only be
-// started through the shell, as one command line. The arguments here are a
-// validated contract address and a path the server builds, so quoting each one
-// is enough.
+// started through the shell, as one command line. The arguments here are
+// validated addresses, the configured RPC URL and values the server builds, so
+// quoting each one is enough.
 const CLI_THROUGH_SHELL = process.platform === 'win32' && /\.(cmd|bat)$/i.test(CLI_BINARY);
 
 function cliCommand(args) {
@@ -180,7 +222,7 @@ function pump() {
   stallGuard = setTimeout(() => release('stall guard fired'), QUEUE_STALL_GUARD_MS);
   stallGuard.unref();
 
-  runCheckJob(next.jobId, next.vault, next.statusFilePath, () => release(null));
+  runCheckJob(next.jobId, next, () => release(null));
 }
 
 setInterval(() => {
@@ -259,10 +301,11 @@ async function readSummaryFile(statusFilePath) {
   }
 }
 
-// Runs the CLI in the background against `vault` and writes the outcome
+// Runs the CLI in the background for one queued request and writes the outcome
 // into `jobs.get(jobId)` — never touches `res`, since the HTTP response for
 // this job was already sent by the time this settles.
-function runCheckJob(jobId, vault, statusFilePath, onFinished) {
+function runCheckJob(jobId, request, onFinished) {
+  const { vault, network, statusFilePath } = request;
   const startedAt = Date.now();
   // Called exactly once, from every path this function can leave by, so the
   // queue advances whether the run succeeded, failed, timed out, or never
@@ -274,18 +317,13 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
     if (onFinished) onFinished();
   };
   const elapsed = () => `${Date.now() - startedAt}ms`;
-  const log = (msg) => console.log(`[${new Date().toISOString()}] [job ${jobId}] ${msg}`);
+  const log = (msg) => console.log(`[${new Date().toISOString()}] [job ${jobId}] ${withoutRpcUrl(msg)}`);
 
-  log(`started for vault=${vault}`);
+  log(`started for vault=${vault} network=${network}`);
 
   let child;
   try {
-    const command = cliCommand([
-      '--vault', vault,
-      '--output', 'json',
-      '--status-file', statusFilePath,
-      '--summary-file', summaryPathFor(statusFilePath),
-    ]);
+    const command = cliCommand(cliArgs(request));
     child = spawn(command.file, command.args, command.options);
   } catch (spawnError) {
     log(`spawn threw: ${spawnError.message}`);
@@ -390,7 +428,7 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
             ...jobs.get(jobId),
             ...failure(
               kind,
-              [problem, fix].filter(Boolean).join(' ') || 'The checker could not run: prerequisites are not met.',
+              withoutRpcUrl([problem, fix].filter(Boolean).join(' ')) || 'The checker could not run: prerequisites are not met.',
               extra
             ),
             createdAt: startedAt,
@@ -431,7 +469,7 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
 
     jobs.set(jobId, {
       ...jobs.get(jobId),
-      ...failure('bad_output', truncate((stderr || `process exited with code ${code}`).trim(), STDERR_LIMIT)),
+      ...failure('bad_output', truncate(withoutRpcUrl(stderr || `process exited with code ${code}`).trim(), STDERR_LIMIT)),
       createdAt: startedAt,
       statusFilePath,
     });
@@ -440,12 +478,38 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
 }
 
 app.post('/api/check', checkLimiter, (req, res) => {
-  const vault = req.body && req.body.vault;
+  const body = req.body || {};
 
-  if (typeof vault !== 'string' || !VAULT_ADDRESS_RE.test(vault)) {
+  // First, before anything could store, log or repeat the input.
+  if (containsSecret(body)) return res.status(400).json({ error: SECRET_MESSAGE, error_kind: 'secret_refused' });
+
+  const { vault, network = 'testnet' } = body;
+  if (!isAddress('C', vault)) {
     return res.status(400).json({
-      error: 'Invalid "vault" field — expected a Stellar contract address (starts with "C", 56 characters).',
+      error: 'Invalid "vault" field — expected a Stellar contract address (starts with "C", 56 characters) with a correct checksum. Check it for a typing error.',
     });
+  }
+  if (network !== 'testnet' && network !== 'mainnet') {
+    return res.status(400).json({ error: 'Invalid "network" field — expected "testnet" or "mainnet".' });
+  }
+  const accounts = {};
+  for (const name of ['depositor', 'holder']) {
+    const value = body[name];
+    if (value === undefined || value === null || value === '') continue;
+    if (network !== 'mainnet') {
+      return res.status(400).json({ error: `The "${name}" field is for "network": "mainnet" only.` });
+    }
+    if (!isAddress('G', value)) {
+      return res.status(400).json({
+        error: `Invalid "${name}" field — expected a public account address (starts with "G", 56 characters) with a correct checksum.`,
+      });
+    }
+    accounts[name] = value;
+  }
+  if (network === 'mainnet' && !mainnetRpcUrl()) {
+    return res
+      .status(ERROR_KINDS.mainnet_unavailable.http)
+      .json(failure('mainnet_unavailable', 'Mainnet checks are not set up on this server.'));
   }
 
   // One in-flight job per client. `req.ip` is the real client address
@@ -477,19 +541,22 @@ app.post('/api/check', checkLimiter, (req, res) => {
   // sequence numbers and reports failures that are about the collision, not
   // about the vault. `pump` starts this one immediately when nothing else is
   // running, which is the common case.
-  queue.push({ jobId, vault, statusFilePath });
+  // A Mainnet run uses none of those accounts but waits in the same queue.
+  queue.push({ jobId, vault, network, ...accounts, statusFilePath });
   const position = queuePosition(jobId);
   pump();
 
   // `status` stays 'processing' whether the job started or is waiting, so a
   // client that knows nothing about queueing behaves exactly as before. The
   // queue fields are additive.
-  const body = { jobId, status: 'processing' };
+  // `network` tells a client that this server understood the field: an older
+  // one ignores it and would run on Testnet.
+  const reply = { jobId, status: 'processing', network };
   if (running !== jobId) {
-    body.queued = true;
-    body.position = position;
+    reply.queued = true;
+    reply.position = position;
   }
-  res.status(202).json(body);
+  res.status(202).json(reply);
 });
 
 app.get('/api/check/:jobId', async (req, res) => {
@@ -537,6 +604,15 @@ app.get('/api/check/:jobId', async (req, res) => {
   // The vault summary read before the checks, when the CLI wrote one. Additive.
   if (job.summary) body.summary = job.summary;
   return res.json(body);
+});
+
+// A body that cannot be read. Express's own handler would log the parser's
+// message, which can quote the input.
+app.use((error, _req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+  if (status === 500) console.error(`[${new Date().toISOString()}] request failed: ${error.name}`);
+  return res.status(status).json({ error: status === 500 ? 'Internal server error.' : 'The request body could not be read as JSON.' });
 });
 
 if (require.main === module) {

@@ -73,6 +73,22 @@ const GENERIC_HEADLINE = {
   not_applicable: "This check does not apply to this vault's design.",
 } as const
 
+/** Reasons of a Mainnet run started here, said in terms of this page and not of the CLI's flags. */
+const REASON_TEXT: Partial<Record<string, (def: CheckDef) => Pick<Finding, 'headline' | 'explanation'>>> = {
+  skipped_by_user: () => ({
+    headline: 'Not run from this page.',
+    explanation:
+      "A Mainnet run here is read-only, so the four security checks are left out. The CLI can run them on a temporary Testnet copy of the vault's code. This is not a finding about the vault.",
+  }),
+  missing_input: (def) => ({
+    headline: `This check needs a ${HOLDER_CHECKS.has(def.id) ? 'holder' : 'depositor'} address.`,
+    explanation: `Enter the public address of an account that holds ${
+      HOLDER_CHECKS.has(def.id) ? 'shares of the vault' : 'the underlying asset'
+    }, then run the check again. This is not a finding about the vault.`,
+  }),
+}
+const HOLDER_CHECKS = new Set(['withdraw', 'redeem'])
+
 // The CLI leads the overflow detail with "NOTE: ..." when decimals_offset is 0 and the
 // PASS comes from the asset contract's int64 limit (cli/src/checks/mod.rs).
 const NOTE_RE = /^NOTE: ([^.]*\.)/
@@ -92,5 +108,7 @@ export function describeCheck(def: CheckDef, state: CheckState): Finding {
   }
   const caveat = passCaveat(def, state)
   if (state.status === 'pass') return { headline: def.description, explanation: null, evidence: [], outcome: null, caveat }
+  const special = state.reason && REASON_TEXT[state.reason.code]?.(def)
+  if (special) return { ...special, evidence: [], outcome: null, caveat }
   return { headline: GENERIC_HEADLINE[state.status], explanation: def.description, evidence: [], outcome: null, caveat }
 }

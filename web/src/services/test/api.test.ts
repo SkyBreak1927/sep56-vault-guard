@@ -131,6 +131,32 @@ describe('startCheck', () => {
     })
   })
 
+  it('sends the network and the accounts of a Mainnet run', async () => {
+    respond(202, { jobId: 'job-1', status: 'processing', network: 'mainnet' })
+    const { startCheck } = await loadApi()
+
+    await expect(startCheck('CVAULT', { network: 'mainnet', holder: 'GHOLDER' })).resolves.toEqual({ jobId: 'job-1', position: null })
+    const [, init] = vi.mocked(fetch).mock.calls[0]
+    expect(JSON.parse(String(init!.body))).toEqual({ vault: 'CVAULT', network: 'mainnet', holder: 'GHOLDER' })
+  })
+
+  it('does not follow a Mainnet run that an older backend started on Testnet', async () => {
+    respond(202, { jobId: 'job-1', status: 'processing' })
+    const { startCheck } = await loadApi()
+
+    await expect(startCheck('CVAULT', { network: 'mainnet' })).rejects.toThrow(/does not support Mainnet yet/)
+  })
+
+  it('keeps the kind of a 503 mainnet_unavailable', async () => {
+    respond(503, { status: 'error', error: 'Mainnet checks are not set up on this server.', error_kind: 'mainnet_unavailable', retryable: false })
+    const { startCheck } = await loadApi()
+
+    await expect(startCheck('CVAULT', { network: 'mainnet' })).rejects.toMatchObject({
+      message: 'Mainnet checks are not set up on this server.',
+      kind: 'mainnet_unavailable',
+    })
+  })
+
   it('returns the queue position when the job is queued', async () => {
     respond(202, { jobId: 'job-2', status: 'processing', queued: true, position: 3 })
     const { startCheck } = await loadApi()

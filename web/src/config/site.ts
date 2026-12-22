@@ -33,6 +33,8 @@ export const siteLinks = {
   docs: optional(process.env.NEXT_PUBLIC_DOCS_URL) ?? `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/docs`,
   x: 'https://x.com/Aegis_Vault',
   youtube: 'https://www.youtube.com/@Aegis_Vault',
+  /** What each check does on Testnet and on Mainnet. */
+  coverageMatrix: `${(optional(process.env.NEXT_PUBLIC_GITHUB_URL) ?? REPO_URL).replace(/\/$/, '')}/blob/main/docs/sow2/coverage-matrix.md`,
   /**
    * Walkthrough video beside "Just exploring?", served from public/ (a plain path,
    * so it needs the basePath prefix). The original HEVC recording, remuxed with

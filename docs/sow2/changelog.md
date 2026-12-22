@@ -4,6 +4,17 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — README, SECURITY and draft release notes (Deliverable 3)
+
+Branch `sow2/docs-mainnet`, base `dev-sow2` at `9c776eb`. Documents only, so no
+regression run.
+
+| Item | What was done | Status |
+|---|---|---|
+| `README.md` | The line that said there is no Mainnet flag is replaced; new section "Mainnet read-only mode" with flags, an example, what it does and does not do, and links to the coverage matrix and the comparison; the text on exit code 2 | TERBUKTI (flags read in `cli/src/main.rs`) |
+| `SECURITY.md` | Security model of the Mainnet mode with the tests by name, its limits, and the network redirection of v0.5.0 with what v0.5.0 users can do | TERBUKTI (test names found in the code) |
+| `release-notes-draft.md` | New draft. No tag, no release | TERBUKTI |
+
 ## 2026-12-23 — Mainnet option in the web app (Deliverable 3)
 
 Branch `sow2/web-mainnet`, base `dev-sow2` at `77108c9`. The CLI is unchanged.

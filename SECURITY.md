@@ -222,6 +222,77 @@ was found. None represents a third-party vault under review. See
 [VAULT_CHECKS.md](./VAULT_CHECKS.md) for full per-check results on all of
 them.
 
+## Mainnet read-only mode
+
+`--network mainnet` reads and simulates only. This part describes the code after
+v0.5.0; the v0.5.0 binaries have no Mainnet mode.
+
+**No signing, no sending.** Every `stellar` command passes one gate before a
+process starts (`cli/src/net.rs`). For Mainnet it lets through reads of contract
+and network data, local address lookups, and simulations that carry `--send=no`
+and a public key as their source. Deploys, uploads, transactions, identity names
+and secret keys are refused. No option turns the gate off.
+
+**No Mainnet secret key.** The CLI takes public keys only, and refuses the address
+of an identity stored on the machine. The hosted service holds the seven funded
+**Testnet** identities and no Mainnet key. The web form and the server refuse an
+input that looks like a secret key or a recovery phrase, and the server does not
+log it. A key that was pasted anywhere by mistake should still be replaced.
+
+**The security checks send on Testnet only.** They run on a copy of the vault's
+code, deployed on Testnet. The web app leaves them out for Mainnet.
+
+Automated tests that show this. They use a recorded stand-in for the `stellar`
+program, or a local server:
+
+| Test | What it shows |
+|---|---|
+| `mainnet_read_only_checks_never_sign_or_submit` (`cli/src/main.rs`) | The Mainnet checks make only calls the gate allows |
+| `mainnet_path_never_signs_or_submits_a_transaction` (`cli/src/preflight.rs`) | The same for the Mainnet preflight |
+| `pointed_at_mainnet_the_gate_refuses_every_invoke_and_deploy_the_checks_make` (`cli/src/net.rs`) | The calls of a normal Testnet run are refused when pointed at Mainnet |
+| `refused_invoke_from_a_secret_key` (`cli/src/net.rs`) | A secret key is not accepted as a source |
+| `no_process_is_started_outside_run_stellar` (`cli/src/net.rs`) | No code path starts a process without the gate |
+| `upload_and_deploy_always_go_to_testnet_and_mainnet_is_only_read` (`cli/src/mainnet_copy.rs`) | Making the copy sends on Testnet only |
+| `a secret key or recovery phrase is refused in any field, and is not logged or repeated` (`server/test/server.test.js`) | The server refuses secrets without logging them |
+
+**Limits of this mode**
+
+- **A simulation does not check signatures.** One that works does not show that
+  the signed call would be accepted. It also writes nothing, so the changes of
+  `total_assets` and `total_supply` are not compared.
+- **The copy is not the Mainnet instance.** It has the same code and
+  `decimals_offset`. It has another state, and Testnet XLM as its asset. A result of
+  the four security checks says nothing about the vault's current state, its
+  administrators or its asset.
+- **Events are not checked**, as in every mode.
+- **Not run to the end on Mainnet yet.** No SEP-56 vault on Mainnet is known to
+  the project. Real runs so far stopped at the interface check.
+
+What each check covers: [coverage matrix](docs/sow2/coverage-matrix.md).
+
+## Fixed after v0.5.0: a Testnet run could be sent to another network
+
+**Affected:** v0.5.0. The fix is in the source after v0.5.0 and in no release yet.
+
+The tool asks for `--network testnet`, but Stellar CLI lets two other inputs
+replace that network:
+
+- the variables `STELLAR_RPC_URL` and `STELLAR_NETWORK_PASSPHRASE` together;
+- a local network entry named `testnet` that points to another network.
+
+Either could send the transactions of a run to another network, Mainnet included,
+if the test identity's account exists and is funded there. There is no record that
+this happened. Since the fix, the `STELLAR_*` network variables are removed from
+every `stellar` process, and a `testnet` entry with another passphrase stops the
+run with `network_mismatch` before any check. Tests:
+`network_variables_pointing_at_mainnet_cannot_redirect_a_testnet_run` and
+`a_local_testnet_entry_pointing_at_another_network_is_network_mismatch`
+(`cli/tests/mainnet_cli.rs`).
+
+**With v0.5.0:** unset both variables, make sure `stellar network ls` shows no
+`testnet` entry of your own that points elsewhere, and never fund the seven test
+identities on Mainnet.
+
 ## Known limitations
 
 - **Events are not checked.** The checker never reads or verifies the events a vault emits, including the SEP-56 `Deposit` and `Withdraw` events. A vault that emits wrong events, or none, can still PASS every check.

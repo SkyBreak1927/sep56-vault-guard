@@ -9,7 +9,7 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `77108c9` + PR `sow2/web-mainnet` | Berisi PR #56–#84 dan PR `sow2/web-mainnet`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `9c776eb` + PR `sow2/docs-mainnet` | Berisi PR #56–#85 dan PR `sow2/docs-mainnet`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Tidak ada branch kerja lain yang terbuka selain yang memuat berkas ini. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -47,7 +47,8 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #82 | `fabe799` | D1 PR 6 dari 8 (F4): hash, `query_asset`, `decimals` target dibaca sekali untuk empat pemeriksaan keamanan, satu kali ulang bila jaringan gagal. |
 | #83 | `c2875df` | D1 PR 7 dari 8: empat pemeriksaan keamanan run Mainnet pada salinan Testnet dari WASM-nya; `copy_not_reproducible`, `testnet_not_ready`, `--skip-security-copy`. |
 | #84 | `77108c9` | D1 (`sow2/copy-funding`): biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
-| `sow2/web-mainnet` | lihat `git log` | D3: opsi Mainnet di web dan server (`network`, `depositor`, `holder`), `mainnet_unavailable`, penolakan secret key, checksum alamat. CLI tidak berubah. |
+| #85 | `9c776eb` | D3 (`sow2/web-mainnet`): opsi Mainnet di web dan server (`network`, `depositor`, `holder`), `mainnet_unavailable`, penolakan secret key, checksum alamat. CLI tidak berubah. |
+| `sow2/docs-mainnet` | lihat `git log` | D3: README, SECURITY.md dan `release-notes-draft.md` untuk mode Mainnet. Dokumen saja. |
 
 ## 3. Tes (TERBUKTI)
 
@@ -150,8 +151,8 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 - Baris 8–11 yang tidak dijalankan (`skipped_by_user`, `copy_not_reproducible`)
   tetap berlabel `runs_on: temporary_copy` (TERBUKTI, dibaca di `labels.rs`).
   Dibiarkan; dicatat saja.
-- README baris 138 masih menulis tidak ada flag Mainnet (TERBUKTI, dibaca);
-  diperbarui di PR 8.
+- Bagian "What a run does to the vault" di README sudah menyebut mode Mainnet
+  sejak `sow2/docs-mainnet`; lencana jaringannya masih "Stellar Testnet".
 - Alasan selain `same` pada `--compare-simulation` hanya lewat unit test.
 - Satu panggilan baca kadang gagal di Testnet dan berhasil saat diulang
   (terlihat 21 dan 22 Des 2026). Penyebabnya belum diketahui. Pembacaan awal
@@ -230,9 +231,10 @@ Testnet.
 | Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web menampilkan `error_kind`, `retryable` dan `preflight` sejak `sow2/web-summary`; `notice` belum. |
 | Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
 | Web UI: opsi Mainnet, pemberitahuan baca-saja | Selesai di `sow2/web-mainnet`. Agar aktif di layanan, Pandebu perlu mengisi `AEGIS_MAINNET_RPC_URL` di Render; tanpa itu jawabannya `mainnet_unavailable`. Ringkasan vault selesai untuk Testnet di `sow2/web-summary`. |
-| Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README perlu tautan ke sana (BELUM, sengaja tidak diubah di PR itu). Nomor baris di catatan kaki berlaku untuk `3ca12b6` (PR 7). |
+| Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README dan SECURITY.md menautkannya sejak `sow2/docs-mainnet`. Nomor baris di catatan kaki berlaku untuk `3ca12b6` (PR 7). |
 | Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
-| SECURITY.md (PR 8 hanya menyebut README dan docs lain), video demo, Completion Report | Belum direncanakan. |
+| SECURITY.md | Selesai di `sow2/docs-mainnet`, bersama README dan `release-notes-draft.md`. |
+| Video demo, Completion Report | Belum direncanakan. |
 
 ## 9. "6 reference vaults"
 

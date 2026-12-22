@@ -873,28 +873,68 @@ mod tests {
     /// Runs all 11 checks against the fake world and returns every argument
     /// list `run_stellar` was given.
     async fn run_all_checks_recorded() -> Vec<Vec<String>> {
+        run_all_checks(false).await.0
+    }
+
+    /// [`run_all_checks_recorded`] with the status of each check. With
+    /// `reads_fail_first`, the first try of every read fails without a text;
+    /// the shared target reads are left out, they have a test of their own.
+    async fn run_all_checks(reads_fail_first: bool) -> (Vec<Vec<String>>, Vec<checks::CheckStatus>) {
         let mut world = World { vaults: HashMap::new(), copies: 0 };
         world.vaults.insert(TARGET.to_string(), (1_000_000_000, 1_000_000_000, 0));
-        testing::install(move |args| world_reply(&mut world, args));
+        testing::install(move |args| {
+            let read = function_of(args).is_some_and(|f| {
+                ["total_", "convert_to_", "preview_", "max_", "allowance"].iter().any(|p| f.starts_with(p))
+            });
+            if reads_fail_first && read && !args.iter().any(|a| a == "--send=no") {
+                return Err(RpcError::CommandFailed { exit_code: Some(1), stderr: String::new() });
+            }
+            world_reply(&mut world, args)
+        });
 
-        checks::check_total_assets(TARGET, "alice").await;
-        checks::check_deposit(TARGET, "alice").await;
-        checks::check_mint(TARGET, "alice").await;
-        checks::check_withdraw(TARGET, "alice").await;
-        checks::check_redeem(TARGET, "alice").await;
-        checks::check_convert_to_shares(TARGET, "alice").await;
-        checks::check_convert_to_assets(TARGET, "alice").await;
+        let mut results = vec![
+            checks::check_total_assets(TARGET, "alice").await,
+            checks::check_deposit(TARGET, "alice").await,
+            checks::check_mint(TARGET, "alice").await,
+            checks::check_withdraw(TARGET, "alice").await,
+            checks::check_redeem(TARGET, "alice").await,
+            checks::check_convert_to_shares(TARGET, "alice").await,
+            checks::check_convert_to_assets(TARGET, "alice").await,
+        ];
         let target = checks::read_target(TARGET, "grace", false, &Constructor::Unknown).await;
-        checks::check_donation_attack(&target, "grace", "bob").await;
-        checks::check_overflow_protection(&target, "carol").await;
-        checks::check_rounding_direction(&target, "dave").await;
-        checks::check_access_control_probing(&target, "erin", "frank", &token_names()).await;
-        testing::take_calls()
+        results.push(checks::check_donation_attack(&target, "grace", "bob").await);
+        results.push(checks::check_overflow_protection(&target, "carol").await);
+        results.push(checks::check_rounding_direction(&target, "dave").await);
+        results.push(checks::check_access_control_probing(&target, "erin", "frank", &token_names()).await);
+        (testing::take_calls(), results.iter().map(|r| r.status).collect())
     }
 
     fn function_of(args: &[String]) -> Option<&str> {
         let split = args.iter().position(|a| a == "--")?;
         args.get(split + 1).map(String::as_str)
+    }
+
+    /// The commands that can change something: deploys, and invokes without
+    /// `--send=no` of a function that does more than read.
+    fn transactions(calls: &[Vec<String>]) -> Vec<Vec<String>> {
+        let writes = ["deposit", "mint", "withdraw", "redeem", "approve", "transfer"];
+        calls
+            .iter()
+            .filter(|c| c[1] == "deploy" || (function_of(c).is_some_and(|f| writes.contains(&f)) && !c.iter().any(|a| a == "--send=no")))
+            .cloned()
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn reads_that_fail_once_change_no_result_and_no_transaction() {
+        let (calm_calls, calm) = run_all_checks(false).await;
+        let (calls, results) = run_all_checks(true).await;
+        assert_eq!(calm.len(), 11);
+        assert_eq!(results, calm);
+        assert!(calls.len() > calm_calls.len(), "the reads must have been tried again");
+        // Same deploys and transactions, in the same order, none sent twice.
+        assert!(transactions(&calm_calls).len() > 10);
+        assert_eq!(transactions(&calls), transactions(&calm_calls));
     }
 
     /// The same list with Testnet swapped for an explicit Mainnet.

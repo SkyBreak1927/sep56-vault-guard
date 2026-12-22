@@ -39,6 +39,45 @@ async fn call_raw(caller: &Caller<'_>, contract_id: &str, function_name: &str, a
     }
 }
 
+/// The functions the checks call only to read: SEP-56 and token getters. A call
+/// that can move funds or change an allowance is never on this list.
+const READ_FUNCTIONS: [&str; 16] = [
+    "total_assets", "total_supply", "convert_to_shares", "convert_to_assets",
+    "preview_deposit", "preview_mint", "preview_withdraw", "preview_redeem",
+    "max_deposit", "max_mint", "max_withdraw", "max_redeem",
+    "query_asset", "decimals", "balance", "allowance",
+];
+
+/// Pause before a single failed read is tried a second time.
+const CALL_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
+
+/// [`call_raw`], but a read ([`READ_FUNCTIONS`]) that failed without any error
+/// text is tried once more after a short pause; the second result stands.
+///
+/// The second try is always a simulation with `--send=no`, also for
+/// `Caller::Send`. So it cannot send anything, even for a vault whose function
+/// writes although its name says it reads. Every other call, a failure with
+/// text, and a command stopped by the time limit come back as they are.
+async fn call_read_twice(
+    caller: &Caller<'_>,
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+) -> Result<Value, RpcError> {
+    match call_raw(caller, contract_id, function_name, args).await {
+        Err(e) if READ_FUNCTIONS.contains(&function_name) && e.is_silent() => {
+            tokio::time::sleep(CALL_RETRY_PAUSE).await;
+            let testnet = crate::net::testnet_flags();
+            let (source, network) = match caller {
+                Caller::Send(account) => (*account, testnet.as_slice()),
+                Caller::Simulate { source, network } => (*source, *network),
+            };
+            simulate_contract(contract_id, function_name, args, source, network).await
+        }
+        result => result,
+    }
+}
+
 /// The diagnosis of a failed [`call_raw`]; a simulation is repeated as a
 /// simulation on the same network.
 async fn diagnose_call(
@@ -242,6 +281,20 @@ pub(crate) struct Shortfall {
     pub needed: i128,
 }
 
+/// `reason_code` when a call that only reads failed twice without a text.
+pub(crate) const READ_FAILED: &str = "read_failed";
+
+/// True for a read that failed and printed nothing, also when it was repeated
+/// without `--quiet`.
+fn failed_read(subject: &Subject<'_>, diag: &Diagnosis) -> bool {
+    let read = match subject {
+        Subject::Call { function, .. } => READ_FUNCTIONS.contains(function),
+        Subject::WasmHash => true,
+        Subject::Deploy => false,
+    };
+    read && diag.raw.is_none() && matches!(diag.retry, RetryNote::RetriedNoText | RetryNote::RetriedSucceeded)
+}
+
 /// Maps a diagnosis to a status, or `None` to leave the result a FAIL.
 #[allow(dead_code)]
 fn verdict(subject: &Subject<'_>, diag: &Diagnosis) -> Option<Stop> {
@@ -326,6 +379,16 @@ fn verdict_with(subject: &Subject<'_>, diag: &Diagnosis, shortfall: Option<Short
             ),
             false,
         ),
+        // A read without any error text. It was tried a second time before this
+        // became a result (`call_read_twice`, or `read_twice` for the target).
+        (ErrorClass::Unclassified, _) if failed_read(subject, diag) => (
+            READ_FAILED,
+            format!(
+                "{phrase}, which only reads, failed without an error text, also when it was tried \
+                 once more after a short pause. Run again later. No finding about the vault."
+            ),
+            false,
+        ),
         _ => (
             "unclassified_error",
             format!(
@@ -403,7 +466,8 @@ pub(crate) async fn invoke_compared(
 }
 
 /// [`invoke_checked`] for any [`Caller`]: sent or simulated. For
-/// `Caller::Send` it is exactly `invoke_checked`.
+/// `Caller::Send` it is exactly `invoke_checked`. A read that failed without
+/// any text is tried once more (see [`call_read_twice`]).
 pub(crate) async fn call_checked(
     caller: &Caller<'_>,
     contract_id: &str,
@@ -411,8 +475,35 @@ pub(crate) async fn call_checked(
     args: &[String],
     na_if_missing: bool,
 ) -> Result<Value, Stop> {
+    let result = call_read_twice(caller, contract_id, function_name, args).await;
+    checked(result, caller, contract_id, function_name, args, na_if_missing).await
+}
+
+/// [`call_checked`] without the second try, for the target reads that
+/// [`read_twice`] repeats as a whole.
+async fn call_checked_once(
+    caller: &Caller<'_>,
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    na_if_missing: bool,
+) -> Result<Value, Stop> {
+    let result = call_raw(caller, contract_id, function_name, args).await;
+    checked(result, caller, contract_id, function_name, args, na_if_missing).await
+}
+
+/// Diagnoses the failure in `result`, when there is one, and turns it into a
+/// [`Stop`].
+async fn checked(
+    result: Result<Value, RpcError>,
+    caller: &Caller<'_>,
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    na_if_missing: bool,
+) -> Result<Value, Stop> {
     let account = caller.address();
-    match call_raw(caller, contract_id, function_name, args).await {
+    match result {
         Ok(value) => Ok(value),
         Err(e) => {
             let mut diag = diagnose_call(caller, contract_id, function_name, args, &e).await;
@@ -492,7 +583,7 @@ async fn confirm_short_balance(
         NeededFrom::Shares(shares) => {
             let asset = query_asset_of(contract_id, caller).await?;
             let preview = ["--shares".to_string(), shares.to_string()];
-            let value = call_raw(caller, contract_id, "preview_mint", &preview).await.ok()?;
+            let value = call_read_twice(caller, contract_id, "preview_mint", &preview).await.ok()?;
             (asset, parse_non_negative_i128(&value)?)
         }
     };
@@ -506,7 +597,7 @@ async fn confirm_short_balance(
 async fn token_balance(caller: &Caller<'_>, token: &str, holder: &str) -> Option<i128> {
     for name in ["--account", "--id"] {
         let read = [name.to_string(), holder.to_string()];
-        if let Ok(value) = call_raw(caller, token, "balance", &read).await {
+        if let Ok(value) = call_read_twice(caller, token, "balance", &read).await {
             return parse_non_negative_i128(&value);
         }
     }
@@ -514,7 +605,7 @@ async fn token_balance(caller: &Caller<'_>, token: &str, holder: &str) -> Option
 }
 
 async fn query_asset_of(vault: &str, caller: &Caller<'_>) -> Option<String> {
-    let value = call_raw(caller, vault, "query_asset", &[]).await.ok()?;
+    let value = call_read_twice(caller, vault, "query_asset", &[]).await.ok()?;
     value.as_str().map(str::to_string)
 }
 
@@ -2598,7 +2689,7 @@ async fn read_twice(target_vault: &str, caller: &Caller<'_>, network: &[String],
 /// limit is not repeated.
 fn is_transient(stop: &Stop) -> bool {
     match stop {
-        Stop::Inconclusive { reason: "network_error" | "rpc_rate_limited", .. } => true,
+        Stop::Inconclusive { reason: "network_error" | "rpc_rate_limited" | READ_FAILED, .. } => true,
         Stop::Inconclusive { reason: "unclassified_error", raw, .. } => raw.is_none(),
         _ => false,
     }
@@ -2638,7 +2729,7 @@ async fn resolve_target_vault(
     // `query_asset` is not part of SEP-56; a vault without it is a design this
     // check does not cover, not a vault that failed.
     let underlying_asset =
-        match call_checked(caller, target_vault, "query_asset", &[], true).await {
+        match call_checked_once(caller, target_vault, "query_asset", &[], true).await {
             Ok(value) => match value.as_str() {
                 Some(s) => s.to_string(),
                 None => {
@@ -2655,7 +2746,7 @@ async fn resolve_target_vault(
         };
 
     let vault_decimals =
-        match call_checked(caller, target_vault, "decimals", &[], false).await {
+        match call_checked_once(caller, target_vault, "decimals", &[], false).await {
             Ok(value) => parse_u32(&value).ok_or_else(|| {
                 Stop::Fail(format!(
                     "decimals() on {target_vault} returned an unexpected value: {value}"
@@ -2671,7 +2762,7 @@ async fn resolve_target_vault(
     // `decimals` on the underlying asset is a token function the tool calls, not
     // part of SEP-56; an asset without it is treated like a missing `query_asset`.
     let asset_decimals =
-        match call_checked(caller, &underlying_asset, "decimals", &[], true).await {
+        match call_checked_once(caller, &underlying_asset, "decimals", &[], true).await {
             Ok(value) => parse_u32(&value).ok_or_else(|| {
                 Stop::Fail(format!(
                     "decimals() on underlying asset {underlying_asset} returned an unexpected \
@@ -2941,6 +3032,101 @@ For more information, try '--help'."####;
             assert_eq!((r.status, r.reason_code), (CheckStatus::Inconclusive, Some("unclassified_error")));
             assert!(r.detail.contains(expected), "{}", r.detail);
         }
+    }
+
+    fn silent() -> RpcError {
+        RpcError::CommandFailed { exit_code: Some(1), stderr: String::new() }
+    }
+
+    fn simulates(call: &[String]) -> bool {
+        call.iter().any(|a| a == "--send=no")
+    }
+
+    /// Calls `function` once through `call_checked` while the first `failures`
+    /// commands fail with `error`; returns the result and the commands run.
+    async fn call_with_failures(
+        caller: &Caller<'_>,
+        function: &str,
+        failures: usize,
+        error: fn() -> RpcError,
+    ) -> (Result<Value, Stop>, Vec<Vec<String>>) {
+        use crate::rpc::testing;
+        let mut left = failures;
+        testing::install(move |_| {
+            if left > 0 {
+                left -= 1;
+                return Err(error());
+            }
+            Ok("\"42\"".to_string())
+        });
+        let args = ["--owner".to_string(), "GOWNER".to_string()];
+        let result = call_checked(caller, "CVAULT", function, &args, false).await;
+        (result, testing::take_calls())
+    }
+
+    #[tokio::test]
+    async fn a_read_that_fails_once_without_text_is_tried_once_more_as_a_simulation() {
+        for function in READ_FUNCTIONS {
+            let (result, calls) = call_with_failures(&Caller::Send("alice"), function, 1, silent).await;
+            assert_eq!(result.unwrap_or_else(|stop| panic!("{function}: {stop}")), Value::from("42"));
+            assert_eq!(calls.len(), 2, "{function}");
+            assert!(!simulates(&calls[0]) && simulates(&calls[1]), "{function}");
+            // The same call, but for --send=no.
+            let second: Vec<String> = calls[1].iter().filter(|a| *a != "--send=no").cloned().collect();
+            assert_eq!(second, calls[0], "{function}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_that_fails_twice_without_text_is_inconclusive_read_failed() {
+        for failures in [2, usize::MAX] {
+            let (result, calls) = call_with_failures(&Caller::Send("alice"), "total_assets", failures, silent).await;
+            let r = result.unwrap_err().finish("total_assets".to_string(), |m| m.to_string());
+            assert_eq!((r.status, r.reason_code), (CheckStatus::Inconclusive, Some(READ_FAILED)));
+            assert!(r.detail.contains("the call to total_assets(), which only reads, failed"), "{}", r.detail);
+            assert_eq!(r.raw_error, None);
+            // The call, its second try, and the repeat that looks for a text.
+            assert_eq!(calls.len(), 3);
+            assert!(calls[1..].iter().all(|c| simulates(c)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_is_not_a_read_is_sent_exactly_once() {
+        for function in ["deposit", "mint", "withdraw", "redeem", "approve", "transfer"] {
+            let (result, calls) = call_with_failures(&Caller::Send("alice"), function, 1, silent).await;
+            let r = result.unwrap_err().finish(function.to_string(), |m| m.to_string());
+            assert_eq!((r.status, r.reason_code), (CheckStatus::Inconclusive, Some("unclassified_error")), "{function}");
+            assert_eq!(calls.iter().filter(|c| !simulates(c)).count(), 1, "{function}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_with_an_error_text_or_a_timeout_is_not_tried_again() {
+        fn text() -> RpcError {
+            RpcError::CommandFailed { exit_code: Some(1), stderr: "❌ error: client error (Connect)".to_string() }
+        }
+        fn timeout() -> RpcError {
+            RpcError::Timeout { secs: 60 }
+        }
+        for (error, reason) in [(text as fn() -> RpcError, "network_error"), (timeout, "rpc_timeout")] {
+            let (result, calls) = call_with_failures(&Caller::Send("alice"), "total_assets", 1, error).await;
+            let r = result.unwrap_err().finish("total_assets".to_string(), |m| m.to_string());
+            assert_eq!(r.reason_code, Some(reason));
+            assert_eq!(calls.len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_second_try_of_a_simulated_read_stays_on_its_network() {
+        let network = crate::net::mainnet_flags("https://rpc.example/");
+        let source = "GAAYTSOWQNT6ZHGMQGYVWIRKPF5VMZ4LGYDGYE4YFJ3NAWJU23NL3F3L";
+        let caller = Caller::Simulate { source, network: &network };
+        let (result, calls) = call_with_failures(&caller, "total_assets", 1, silent).await;
+        assert!(result.is_ok());
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0], calls[1]);
+        assert!(simulates(&calls[1]));
     }
 
     // P7: a missing SEP-56 function is left exactly as it is today (a FAIL).

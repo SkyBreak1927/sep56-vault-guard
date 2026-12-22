@@ -11,7 +11,7 @@ const ROWS = [
   { how: 'Not run here', what: 'The four security checks. The CLI can run them on a Testnet copy.' },
 ]
 
-/** Option 1: a section of its own below the hero. */
+/** The Mainnet read-only run, as a section of its own below the hero. */
 export function MainnetBand() {
   return (
     <section id="mainnet" aria-labelledby="mainnet-title" className="shell section-gap">

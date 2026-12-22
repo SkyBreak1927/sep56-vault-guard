@@ -84,12 +84,6 @@ export const footerNav: { title: string; links: NavLink[] }[] = [
   },
 ]
 
-/**
- * Where the home page offers the Mainnet read-only run: 'section' (option 1, below the hero)
- * or 'hero' (option 2). Temporary: keep one option and remove this switch after the choice.
- */
-export const homeMainnet: 'section' | 'hero' = process.env.NEXT_PUBLIC_HOME_MAINNET === 'hero' ? 'hero' : 'section'
-
 export const primaryNav: NavLink[] = [
   { label: 'Why', href: siteLinks.whyItMatters },
   { label: 'Try Now', href: siteLinks.tryIt },

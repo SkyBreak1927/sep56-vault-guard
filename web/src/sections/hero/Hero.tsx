@@ -1,10 +1,9 @@
-import { homeMainnet, siteLinks } from '@/config/site'
+import { siteLinks } from '@/config/site'
 import { HeroFeatures } from './HeroFeatures'
 import { HeroLight } from '@/components/HeroLight'
 import { ArrowRightIcon, ExternalIcon } from '@/components/Icons'
 import { SmartLink } from '@/components/SmartLink'
 import { primaryButton } from '@/components/styles'
-import { MainnetHeroLine } from '@/sections/mainnet/MainnetHeroLine'
 import { VaultSphereArt } from './VaultSphereArt'
 
 export function Hero() {
@@ -48,8 +47,6 @@ export function Hero() {
                 <ExternalIcon className="size-4 text-muted transition-colors group-hover:text-current" />
               </SmartLink>
             </div>
-
-            {homeMainnet === 'hero' && <MainnetHeroLine />}
 
             <HeroFeatures />
           </div>

@@ -149,6 +149,7 @@ export const output: DocsPage = {
               'A token transfer a check needed was rejected, and the paying test account holds less than the call needed. The detail gives both figures when the tool read the balance.',
             ],
             ['`network_error`', 'INCONCLUSIVE', 'A network problem stopped the check.'],
+            ['`read_failed`', 'INCONCLUSIVE', 'A call that only reads failed twice without an error text. Nothing was sent by it. Run again later.'],
             ['`unclassified_error`', 'INCONCLUSIVE', 'An error the tool could not classify. The error text is in `raw_error` and in `detail` when the CLI printed any; when it printed none, `raw_error` is absent.'],
             [
               '`constructor_mismatch`',

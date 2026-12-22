@@ -114,6 +114,10 @@ pub fn reason_message(code: &str) -> &'static str {
             "The RPC refused a call because of too many requests (HTTP 429). Run again later. Not \
              a finding about the vault."
         }
+        "read_failed" => {
+            "A call that only reads failed twice without an error text. Nothing was sent by it. \
+             Run again later. Not a finding about the vault. See detail."
+        }
         "unclassified_error" => {
             "A call failed for a reason the tool could not classify. Not a finding about the \
              vault. See detail. raw_error holds the error text when the CLI printed any, and is \
@@ -226,6 +230,7 @@ mod tests {
             (CheckStatus::Inconclusive, "network_error"),
             (CheckStatus::Inconclusive, "rpc_timeout"),
             (CheckStatus::Inconclusive, "rpc_rate_limited"),
+            (CheckStatus::Inconclusive, "read_failed"),
             (CheckStatus::Inconclusive, "unclassified_error"),
             (CheckStatus::Inconclusive, "constructor_mismatch"),
             (CheckStatus::Inconclusive, "copy_not_reproducible"),
@@ -245,7 +250,7 @@ mod tests {
         let codes = [
             "behavior_mismatch", "security_finding", "interface_missing",
             "insufficient_token_balance", "network_error", "rpc_timeout", "rpc_rate_limited",
-            "unclassified_error", "constructor_mismatch", "not_a_standard_vault",
+            "read_failed", "unclassified_error", "constructor_mismatch", "not_a_standard_vault",
             "token_interface_mismatch",
         ];
         let messages: Vec<&str> = codes.iter().map(|c| reason_message(c)).collect();
@@ -282,7 +287,7 @@ mod tests {
     fn no_message_uses_a_word_the_project_does_not_use() {
         for code in [
             "behavior_mismatch", "security_finding", "interface_missing", "insufficient_token_balance",
-            "network_error", "rpc_timeout", "rpc_rate_limited", "unclassified_error",
+            "network_error", "rpc_timeout", "rpc_rate_limited", "read_failed", "unclassified_error",
             "constructor_mismatch", "not_a_standard_vault", "token_interface_mismatch",
         ] {
             let m = reason_message(code).to_lowercase();

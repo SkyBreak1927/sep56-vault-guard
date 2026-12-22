@@ -54,6 +54,10 @@ There is no record that this happened to anyone. This version removes the
   (`AEGIS_COMMAND_TIMEOUT_SECS`) and gives `rpc_timeout`; HTTP 429 gives
   `rpc_rate_limited`. TERBUKTI (tests with a local server); BELUM for a real
   provider's limit.
+- A call that only reads and fails without an error text is tried once more. If it
+  fails again the check is INCONCLUSIVE `read_failed` (before:
+  `unclassified_error`). A transaction is never sent twice. TERBUKTI (unit tests);
+  BELUM seen in a real run.
 
 On the 9 Testnet fixtures the only intended difference from v0.5.0 is the SEP-41
 Names Vault, which now passes `access_control_probing`. TERBUKTI.

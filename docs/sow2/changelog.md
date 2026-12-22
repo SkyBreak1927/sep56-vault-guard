@@ -4,6 +4,50 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — A failed read is tried once more (Deliverable 1)
+
+Branch `sow2/read-retry`, base `dev-sow2` at `39d1787`. First stopped by the
+regression rule; Pandebu then allowed up to three repeats of `demo` (below).
+
+| Item | What was done | Status |
+|---|---|---|
+| Second try | A call that only reads (16 functions, `READ_FUNCTIONS`) and fails without an error text is tried once more after 1 s. The second try always carries `--send=no`, so it cannot send anything | TERBUKTI (unit tests) |
+| Still failing | INCONCLUSIVE with the new code `read_failed` (before: `unclassified_error`); its message says that a call that only reads failed twice | TERBUKTI (unit tests) |
+| Not repeated | Transactions, deploys, a read stopped by the time limit, a read that failed with a text | TERBUKTI (unit tests; all 11 checks on a fake chain give the same results and the same transactions, none twice) |
+| Target reads for checks 8 to 11 | Still repeated once as a whole (PR 6), not twice; a second silent failure now also gives `read_failed` | TERBUKTI (unit tests) |
+| Seen in a real run | No read failed in the repeat of `demo` with `--command-log`, so the second try has not run on Testnet yet | BELUM |
+
+Not covered: reads of preflight and of the vault summary, and the simulated
+`deposit`, `mint`, `withdraw` and `redeem` of the read-only mode.
+
+Tests: `cargo test` 273 passed (261 unit, 12 process), 1 ignored; clippy only the
+old warning; web 163, server 25, lint 0 errors, build works. TERBUKTI.
+
+Regression of the 9 fixtures, before `9ea9c4e` (same `cli/` as
+`39d1787`), after `5a3ef1d`. TERBUKTI:
+
+| Fixture | First run |
+|---|---|
+| reference, vault-a, vault-b, hardened, blind, positive-control, reverting-max, sep41-names | identical, expected counts and exit codes |
+| demo | different: `rounding_direction` PASS before, INCONCLUSIVE `unclassified_error` after |
+
+Runs of `demo` (`rounding_direction` row). There was never a PASS↔FAIL. TERBUKTI:
+
+| Run | Binary | `rounding_direction` | All rows | Second try of a read |
+|---|---|---|---|---|
+| first | before | PASS | 10 PASS, 1 FAIL | not in this binary |
+| first | after | INCONCLUSIVE `unclassified_error` | 9 PASS, 1 FAIL, 1 INCONCLUSIVE | not known, no command log |
+| repeat 1 | before | PASS | 10 PASS, 1 FAIL | not in this binary |
+| repeat 1 | after | PASS | 10 PASS, 1 FAIL, identical to before | none (92 commands) |
+| control | before | PASS | 10 PASS, 1 FAIL, identical to repeat 1 after | not in this binary |
+
+Recorded as a Testnet RPC disturbance ("gangguan RPC Testnet"): a `transfer`
+transaction on the temporary copy failed once without a text. The older binary did
+not show it in its three runs of `demo`, so the cause is likely but BELUM. What is
+TERBUKTI in the code: a `transfer` passes the changed `call_checked`, but it is not in
+`READ_FUNCTIONS`, so its first result is returned as before; and the second try is
+always `simulate_contract`, which always adds `--send=no`.
+
 ## 2026-12-23 — README, SECURITY and draft release notes (Deliverable 3)
 
 Branch `sow2/docs-mainnet`, base `dev-sow2` at `9c776eb`. Documents only, so no

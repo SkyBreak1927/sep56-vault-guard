@@ -540,6 +540,11 @@ impl RpcError {
             .map_or(ErrorClass::Unclassified, |text| classify_error_text(kind, text))
     }
 
+    /// True when the command ran, failed and printed nothing about the cause.
+    pub fn is_silent(&self) -> bool {
+        matches!(first_look(self), FirstLook::Silent)
+    }
+
     /// True when the process was stopped by the per-command limit.
     pub fn is_timeout(&self) -> bool {
         matches!(self, RpcError::Timeout { .. })

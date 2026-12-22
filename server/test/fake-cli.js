@@ -19,6 +19,7 @@ const value = (flag) => {
 };
 const vault = value('--vault') || '';
 const statusFile = value('--status-file');
+const summaryFile = value('--summary-file');
 
 const IDS = [
   ['total_assets', 'conformance'], ['deposit', 'conformance'], ['mint', 'conformance'],
@@ -31,6 +32,24 @@ function writeStatus(statuses) {
   if (!statusFile) return;
   const checks = IDS.map(([id, group], i) => ({ id, group, status: statuses[i] || 'pending', detail: null }));
   fs.writeFileSync(statusFile, JSON.stringify({ vault, updated_at_ms: Date.now(), checks }));
+}
+
+// The --summary-file object, shaped as the real CLI writes it.
+function writeSummary(text) {
+  if (!summaryFile) return;
+  fs.writeFileSync(summaryFile, text || JSON.stringify({
+    vault,
+    network: 'testnet',
+    mode: 'testnet',
+    underlying_asset: null,
+    asset_symbol: null,
+    asset_decimals: null,
+    vault_decimals: 7,
+    total_assets: { raw: '12500000', formatted: null },
+    total_supply: { raw: '10000000', formatted: '1.0000000' },
+    share_price: null,
+    unavailable: { underlying_asset: 'fake reason' },
+  }));
 }
 
 // The 11 result rows; `overrides` maps a check id to [status, reason_code].
@@ -69,6 +88,7 @@ writeStatus([]);
 
 switch (scenario) {
   case 'COMPLETE':
+    writeSummary();
     finish(rows({ donation_attack: ['FAIL', null] }), 1);
     break;
   case 'NETINCONCLUSIVE':
@@ -79,10 +99,16 @@ switch (scenario) {
     }), 3);
     break;
   case 'RATELIMITED':
+    writeSummary('{"vault": ');
     finish(rows({ redeem: ['INCONCLUSIVE', 'rpc_rate_limited'] }), 3);
     break;
   case 'UNSUPPORTED':
     preflight('unsupported_interface', { missing_functions: ['deposit', 'mint'], mismatched_functions: [] });
+    break;
+  case 'UNSUPPORTEDSUM':
+    // Not what the CLI does today (it writes no summary when preflight fails).
+    writeSummary();
+    preflight('unsupported_interface', { missing_functions: ['deposit'], mismatched_functions: [] });
     break;
   case 'NOTCONTRACT':
     preflight('vault_not_a_contract');

@@ -110,6 +110,33 @@ test('an RPC rate limit inside the run is complete with a notice', async () => {
   assert.deepEqual(body.notice, { network_inconclusive: 1 });
 });
 
+test('a finished run carries the vault summary the CLI wrote, as it is', async () => {
+  const { body } = await run('COMPLETE');
+  assert.equal(body.summary.vault, vaultFor('COMPLETE'));
+  assert.equal(body.summary.vault_decimals, 7);
+  assert.deepEqual(body.summary.total_supply, { raw: '10000000', formatted: '1.0000000' });
+  assert.equal(body.summary.share_price, null);
+  assert.deepEqual(body.summary.unavailable, { underlying_asset: 'fake reason' });
+});
+
+test('a run without a summary, or with one that cannot be read, is still complete', async () => {
+  for (const scenario of ['NETINCONCLUSIVE', 'RATELIMITED']) {
+    const { res, body } = await run(scenario);
+    assert.equal(res.status, 200);
+    assert.equal(body.status, 'complete');
+    assert.equal(body.result.length, 11);
+    assert.equal('summary' in body, false, scenario);
+  }
+});
+
+test('vault_not_supported carries a summary only when there is one', async () => {
+  const without = await run('UNSUPPORTED');
+  assert.equal('summary' in without.body, false);
+  const { body } = await run('UNSUPPORTEDSUM');
+  assert.equal(body.error_kind, 'vault_not_supported');
+  assert.equal(body.summary.vault_decimals, 7);
+});
+
 test('an unsupported interface is HTTP 200 vault_not_supported with the preflight object', async () => {
   const { res, body } = await run('UNSUPPORTED');
   assert.equal(res.status, 200);

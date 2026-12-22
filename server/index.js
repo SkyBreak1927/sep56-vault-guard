@@ -188,7 +188,10 @@ setInterval(() => {
   for (const [jobId, job] of jobs) {
     if (job.createdAt < cutoff) {
       jobs.delete(jobId);
-      if (job.statusFilePath) fsp.unlink(job.statusFilePath).catch(() => {});
+      if (job.statusFilePath) {
+        fsp.unlink(job.statusFilePath).catch(() => {});
+        fsp.unlink(summaryPathFor(job.statusFilePath)).catch(() => {});
+      }
     }
   }
 }, JOB_SWEEP_INTERVAL_MS).unref();
@@ -239,6 +242,23 @@ async function readStatusFile(statusFilePath) {
   }
 }
 
+// Where the CLI's --summary-file of the same job goes, next to its status file.
+function summaryPathFor(statusFilePath) {
+  return statusFilePath.replace(/\.json$/, '.summary.json');
+}
+
+// Reads the vault summary of a job, or undefined when the CLI did not write one
+// (it only does so once preflight has passed) or it cannot be read. Never
+// throws: the summary is extra information and never decides an outcome.
+async function readSummaryFile(statusFilePath) {
+  try {
+    const parsed = JSON.parse(await fsp.readFile(summaryPathFor(statusFilePath), 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Runs the CLI in the background against `vault` and writes the outcome
 // into `jobs.get(jobId)` — never touches `res`, since the HTTP response for
 // this job was already sent by the time this settles.
@@ -260,7 +280,12 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
 
   let child;
   try {
-    const command = cliCommand(['--vault', vault, '--output', 'json', '--status-file', statusFilePath]);
+    const command = cliCommand([
+      '--vault', vault,
+      '--output', 'json',
+      '--status-file', statusFilePath,
+      '--summary-file', summaryPathFor(statusFilePath),
+    ]);
     child = spawn(command.file, command.args, command.options);
   } catch (spawnError) {
     log(`spawn threw: ${spawnError.message}`);
@@ -358,6 +383,8 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
           if (kind === 'vault_not_supported') {
             extra.preflight = { code, problem, fix };
             if (Array.isArray(result.missing_functions)) extra.preflight.missing_functions = result.missing_functions;
+            const summary = await readSummaryFile(statusFilePath);
+            if (summary) extra.summary = summary;
           }
           jobs.set(jobId, {
             ...jobs.get(jobId),
@@ -381,6 +408,7 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
         // that was rendering the granular list doesn't lose it on the
         // final poll).
         const checks = await readStatusFile(statusFilePath);
+        const summary = await readSummaryFile(statusFilePath);
         // INCONCLUSIVE rows the RPC or network caused: the run is complete,
         // but those checks say nothing about the vault.
         const inconclusive = networkInconclusive(result);
@@ -389,6 +417,7 @@ function runCheckJob(jobId, vault, statusFilePath, onFinished) {
           status: 'complete',
           result,
           checks,
+          summary,
           notice: inconclusive > 0 ? { network_inconclusive: inconclusive } : undefined,
           createdAt: startedAt,
           statusFilePath,
@@ -498,12 +527,15 @@ app.get('/api/check/:jobId', async (req, res) => {
       body.error_kind = job.error_kind;
       body.retryable = job.retryable;
       if (job.preflight) body.preflight = job.preflight;
+      if (job.summary) body.summary = job.summary;
     }
     return res.status(kind ? kind.http : 502).json(body);
   }
 
   const body = { status: 'complete', result: job.result, checks: job.checks, meta: BUILD_META };
   if (job.notice) body.notice = job.notice;
+  // The vault summary read before the checks, when the CLI wrote one. Additive.
+  if (job.summary) body.summary = job.summary;
   return res.json(body);
 });
 

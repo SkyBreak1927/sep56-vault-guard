@@ -4,6 +4,35 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-22 — Vault summary and run errors in the web app (Deliverable 3)
+
+Branch `sow2/web-summary`, base `dev-sow2` at `da31d40`. Testnet only; the
+Mainnet option of the web app is not part of it. The CLI is unchanged.
+
+| Item | What was done | Status |
+|---|---|---|
+| Server | Each job runs the CLI with `--summary-file` and removes the file with the job. A complete job carries it as `summary`; `vault_not_supported` does when there is one (the CLI writes none when preflight fails). A missing or unreadable file leaves the field out and changes no outcome | TERBUKTI (server tests; local e2e) |
+| "Vault summary" card | Above the results: underlying asset, symbol, decimals, total assets, total supply, share price, with the raw integers. A field that is `null` reads "Not available" and why. No card without `summary` | TERBUKTI (component tests; browser). "Not available" in component tests only |
+| Messages per `error_kind` | `vault_not_supported`: "This address is not supported … not a failed check", with the CLI's problem and fix. `network_unavailable`, `timeout`: says nothing about the vault, try again. `checker_unavailable`, `bad_output`: a problem on the checker's side, with its message in a closed panel. No or unknown kind: "Run failed" as before | TERBUKTI (component tests); `vault_not_supported` also in the browser |
+| Web Markdown export | `## Vault summary` and `## Reasons` (code, message, raw error in its own block) in the format of the CLI report | TERBUKTI (unit tests; export of a real run) |
+| Web JSON export | Gains `vault_summary`, and `reason` / `raw_error` on the rows that have them. Without them the file is as before | TERBUKTI (unit tests) |
+
+Verification (22 Dec 2026):
+
+- Web 127 tests passed, lint 0 errors and the same 3 warnings, `npm run build`
+  works. Server 16 passed. `cargo test`: 226 passed. TERBUKTI.
+- Local server and web app with the real CLI, Testnet. TERBUKTI. Reference
+  Vault: `summary` shown, 10 PASS, 1 FAIL (`donation_attack`). Celengan
+  (`CCM6TNVN…WD2O`): `vault_not_supported`, no check ran. No horizontal scroll
+  at 375, 768, 1024 and 1440 px; no console error.
+- `/impeccable critique` and `polish` on the two new components, one context:
+  the copy button moved next to the address, a second list of the missing
+  functions was removed, two columns on a phone. The detector found nothing.
+- The 9-fixture regression was not repeated: `cli/` and `Cargo.lock` are the
+  same as at `eb09e24`, compared the same day (9 of 9 identical). TERBUKTI
+  (`git diff` is empty).
+- BELUM: `notice.network_inconclusive` is still not shown; the live site.
+
 ## 2026-12-22 — Coverage matrix (Deliverables 1 and 3)
 
 Branch `sow2/coverage-matrix`. Document only: `coverage-matrix.md`, the 11

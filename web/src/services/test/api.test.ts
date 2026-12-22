@@ -80,6 +80,14 @@ describe('getJob', () => {
     await expect(getJob('job-1')).resolves.toEqual({ status: 'error', error: message, checks: undefined })
   })
 
+  it('passes the vault summary through, for a finished run and for an error', async () => {
+    const { getJob } = await loadApi()
+    respond(200, { status: 'complete', result: [], summary: { vault: 'C1' } })
+    expect(await getJob('j')).toMatchObject({ status: 'complete', summary: { vault: 'C1' } })
+    respond(200, { status: 'error', error: 'p f', error_kind: 'vault_not_supported', retryable: false, summary: { vault: 'C1' } })
+    expect(await getJob('j')).toMatchObject({ status: 'error', summary: { vault: 'C1' } })
+  })
+
   it('passes a 200 vault_not_supported through with its preflight object', async () => {
     const preflight = { code: 'unsupported_interface', problem: 'p', fix: 'f', missing_functions: ['deposit'] }
     respond(200, { status: 'error', error: 'p f', error_kind: 'vault_not_supported', retryable: false, preflight })

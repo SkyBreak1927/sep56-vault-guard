@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_DEFS } from '@/config/checks'
 import { getJob, startCheck, type JobUpdate } from '@/services/api'
 import type { CheckRun } from '../types'
+import { fullSummary } from './summaryFixtures'
 import { allSettled, countSettled, countStatuses, formatDuration, useCheckRun, useElapsed } from '../useCheckRun'
 
 vi.mock('@/services/api', () => ({ startCheck: vi.fn(), getJob: vi.fn() }))
@@ -306,6 +307,60 @@ describe('useCheckRun', () => {
     await advance(10 * POLL_INTERVAL_MS)
 
     expect(getJobMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useCheckRun with the newer backend fields', () => {
+  const reason = { code: 'network_error', message: 'The RPC could not be reached.' }
+
+  it('keeps the summary, and joins reasons with the raw error of the result rows', async () => {
+    getJobMock.mockResolvedValue({
+      status: 'complete',
+      checks: [
+        { id: 'deposit', group: 'conformance', status: 'inconclusive', detail: 'd', reason },
+        { id: 'mint', group: 'conformance', status: 'pass', detail: 'ok' },
+      ],
+      result: [
+        { name: 'deposit', category: 'Positive Conformance', status: 'INCONCLUSIVE', detail: 'd', reason, raw_error: 'boom' },
+        { name: 'mint', category: 'Positive Conformance', status: 'PASS', detail: 'ok' },
+        { name: 'unknown_check', category: '', status: 'FAIL', detail: '', raw_error: 'x' },
+      ],
+      summary: fullSummary,
+    })
+    const { result, start } = renderRun()
+    await start()
+
+    const { run } = result.current
+    expect(run.summary).toEqual(fullSummary)
+    expect(run.checks.deposit).toMatchObject({ status: 'inconclusive', reason, rawError: 'boom' })
+    expect(run.checks.mint).not.toHaveProperty('reason')
+    expect(run.checks.mint).not.toHaveProperty('rawError')
+    expect(run.checks).not.toHaveProperty('unknown_check')
+  })
+
+  it('takes the reason from the result rows when there is no snapshot', async () => {
+    getJobMock.mockResolvedValue({
+      status: 'complete',
+      result: [{ name: 'deposit', category: 'Positive Conformance', status: 'INCONCLUSIVE', detail: 'd', reason }],
+    })
+    const { result, start } = renderRun()
+    await start()
+
+    expect(result.current.run.checks.deposit.reason).toEqual(reason)
+    expect(result.current.run.summary).toBeNull()
+  })
+
+  it('keeps the error kind, and drops it when the next run starts', async () => {
+    const preflight = { code: 'unsupported_interface', problem: 'p', fix: 'f' }
+    getJobMock.mockResolvedValueOnce({ status: 'error', error: 'p f', error_kind: 'vault_not_supported', retryable: false, preflight })
+    const { result, start } = renderRun()
+    await start()
+    expect(result.current.run).toMatchObject({ phase: 'error', message: 'p f', error: { kind: 'vault_not_supported', retryable: false, preflight } })
+
+    getJobMock.mockReturnValue(new Promise(() => {}))
+    await start()
+    expect(result.current.run.error).toBeUndefined()
+    expect(result.current.run.summary).toBeUndefined()
   })
 })
 

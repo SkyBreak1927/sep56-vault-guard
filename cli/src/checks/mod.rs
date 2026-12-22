@@ -522,13 +522,24 @@ async fn query_asset_of(vault: &str, caller: &Caller<'_>) -> Option<String> {
 /// already has and is never repeated; it never stays a FAIL. For a copy of a
 /// Mainnet vault (`from_mainnet`) a failure that is not about the network means
 /// that the copy could not be made: `copy_not_reproducible`.
+///
+/// `deployer` is the account that pays for all four copies when there is one;
+/// otherwise `account`, the check's own, deploys. The four checks run at the
+/// same time, so deploys from the shared account wait for each other: two
+/// transactions of one account would race for its sequence number.
 pub(crate) async fn deploy_checked(
     from_mainnet: bool,
+    deployer: Option<&str>,
     wasm_hash: &str,
     account: &str,
     constructor_args: &[String],
 ) -> Result<String, Stop> {
-    match deploy_contract(wasm_hash, account, constructor_args).await {
+    static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = match deployer {
+        Some(_) => Some(ONE_AT_A_TIME.lock().await),
+        None => None,
+    };
+    match deploy_contract(wasm_hash, deployer.unwrap_or(account), constructor_args).await {
         Ok(id) => Ok(id),
         Err(e) => {
             let diag = diagnose_deploy(&e).await;
@@ -1577,7 +1588,7 @@ pub async fn check_donation_attack(
     const VICTIM_DEPOSIT: i128 = 5_000_000;
     const SHARE_TOLERANCE_PCT: i128 = 90;
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, deployer, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -1593,7 +1604,7 @@ pub async fn check_donation_attack(
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, attacker_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, deployer.as_deref(), &wasm_hash, attacker_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!(
@@ -1787,7 +1798,7 @@ pub async fn check_donation_attack(
 pub async fn check_overflow_protection(target: &TargetRead, deployer_account: &str) -> CheckResult {
     let name = "overflow_protection".to_string();
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, deployer, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -1803,7 +1814,7 @@ pub async fn check_overflow_protection(target: &TargetRead, deployer_account: &s
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, deployer_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, deployer.as_deref(), &wasm_hash, deployer_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!(
@@ -1953,7 +1964,7 @@ pub async fn check_rounding_direction(target: &TargetRead, deployer_account: &st
     const DEPOSIT_TEST_ASSETS: i128 = 100;
     const MINT_TEST_SHARES: i128 = 100;
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, deployer, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -1969,7 +1980,7 @@ pub async fn check_rounding_direction(target: &TargetRead, deployer_account: &st
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, deployer_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, deployer.as_deref(), &wasm_hash, deployer_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!("could not deploy a fresh vault instance for the rounding test: {e}"))
@@ -2196,7 +2207,7 @@ pub async fn check_access_control_probing(
     const EXCEEDING_ASSET_MULTIPLIER: i128 = 3;
     const LIVE_UNTIL_LEDGER_HORIZON: u32 = 500_000;
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, deployer, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -2221,7 +2232,7 @@ pub async fn check_access_control_probing(
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, owner_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, deployer.as_deref(), &wasm_hash, owner_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!(
@@ -2531,6 +2542,8 @@ pub struct CopySource {
     pub decimals_offset: u32,
     /// The code came from a Mainnet vault (see `mainnet_copy.rs`).
     pub from_mainnet: bool,
+    /// The account that deploys all four copies; `None`: each check's own.
+    pub deployer: Option<String>,
 }
 
 /// The target reads shared by the 4 security checks. An `Err` is why no copy
@@ -2690,7 +2703,7 @@ async fn resolve_target_vault(
         return Err(constructor_stop(&why));
     }
 
-    Ok(CopySource { wasm_hash, underlying_asset, asset_decimals, decimals_offset, from_mainnet: false })
+    Ok(CopySource { wasm_hash, underlying_asset, asset_decimals, decimals_offset, from_mainnet: false, deployer: None })
 }
 
 /// `reason_code` when a temporary copy cannot be constructed with the

@@ -15,8 +15,10 @@
 //! ahead exactly as before, with a warning.
 //!
 //! `query_asset`, `decimals` and the constructor, which only the 4 security
-//! checks need and which are not part of SEP-56, are deliberately not checked
-//! here: a vault without them keeps getting NOT_APPLICABLE on those 4 checks.
+//! checks need and which are not part of SEP-56, never stop a run here. The
+//! constructor's arguments are read from the same spec and kept
+//! ([`Constructor`]): the security checks compare them with what they can pass
+//! before they deploy a copy.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -255,17 +257,102 @@ pub fn token_arg_names(spec_json: &str) -> TokenArgs {
     })
 }
 
+/// The constructor arguments the 4 security checks pass when they deploy their
+/// copy of the vault: name and type, as the spec writes them. The CLI takes
+/// them by name, so their order does not matter.
+pub const SUPPORTED_CONSTRUCTOR: [(&str, &str); 4] =
+    [("name", "string"), ("symbol", "string"), ("asset", "address"), ("decimals_offset", "u32")];
+
+/// The name Soroban gives a contract's constructor in its spec.
+const CONSTRUCTOR_NAME: &str = "__constructor";
+
+/// What the target's spec says about its constructor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Constructor {
+    /// `(argument name, type)` in declaration order; empty when the contract
+    /// declares no constructor, or one without arguments.
+    Declared(Vec<(String, String)>),
+    /// The spec could not be read, so nothing is decided from it.
+    Unknown,
+}
+
+/// `(name: string, symbol: string)`.
+fn argument_list(args: &[(String, String)]) -> String {
+    let list: Vec<String> = args.iter().map(|(n, t)| format!("{n}: {t}")).collect();
+    format!("({})", list.join(", "))
+}
+
+/// Reads the constructor from a spec. Pure.
+pub fn constructor_of(spec_json: &str) -> Constructor {
+    match declared_functions(spec_json) {
+        Ok(declared) => Constructor::Declared(
+            declared.into_iter().find(|d| d.name == CONSTRUCTOR_NAME).map(|d| d.inputs).unwrap_or_default(),
+        ),
+        Err(_) => Constructor::Unknown,
+    }
+}
+
+impl Constructor {
+    /// `None` when a copy can be deployed with [`SUPPORTED_CONSTRUCTOR`]
+    /// (every name and type equal, in any order), or when the spec could not
+    /// be read. Otherwise what the target needs and what the tool can pass.
+    pub fn mismatch(&self) -> Option<String> {
+        let Constructor::Declared(found) = self else { return None };
+        let supported: Vec<(String, String)> =
+            SUPPORTED_CONSTRUCTOR.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+
+        let mut parts = Vec::new();
+        let unsupported: Vec<String> = found
+            .iter()
+            .filter(|(n, _)| !supported.iter().any(|(s, _)| s == n))
+            .map(|(n, t)| format!("{n}: {t}"))
+            .collect();
+        if !unsupported.is_empty() {
+            parts.push(format!("The tool has no value for: {}.", unsupported.join(", ")));
+        }
+        let absent: Vec<&str> = supported
+            .iter()
+            .filter(|(s, _)| !found.iter().any(|(n, _)| n == s))
+            .map(|(s, _)| s.as_str())
+            .collect();
+        if !absent.is_empty() {
+            parts.push(format!("The target does not declare: {}.", absent.join(", ")));
+        }
+        let other_type: Vec<String> = found
+            .iter()
+            .filter_map(|(n, t)| {
+                let (_, want) = supported.iter().find(|(s, _)| s == n)?;
+                (want != t).then(|| format!("{n} (declared {t}, the tool passes {want})"))
+            })
+            .collect();
+        if !other_type.is_empty() {
+            parts.push(format!("Declared with another type: {}.", other_type.join(", ")));
+        }
+        if parts.is_empty() {
+            return None;
+        }
+
+        let needs = if found.is_empty() {
+            "The target's constructor takes no arguments".to_string()
+        } else {
+            format!("The target's constructor needs {}", argument_list(found))
+        };
+        Some(format!("{needs}; the tool can pass {}. {}", argument_list(&supported), parts.join(" ")))
+    }
+}
+
 /// What one read of the target's spec yields.
 pub struct Probe {
     pub assessment: Assessment,
     pub token_args: TokenArgs,
+    pub constructor: Constructor,
 }
 
 /// Longest stretch of a failed probe's error kept in the warning.
 const PROBE_ERROR_LIMIT: usize = 300;
 
-/// Reads the target's spec once and derives both the interface
-/// assessment and the `approve`/`allowance` names from it. Read-only.
+/// Reads the target's spec once and derives the interface assessment, the
+/// `approve`/`allowance` names and the constructor from it. Read-only.
 pub async fn probe(vault: &str) -> Probe {
     probe_on(vault, &crate::net::testnet_flags()).await
 }
@@ -277,7 +364,11 @@ pub async fn probe_on(vault: &str, network: &[String]) -> Probe {
     args.extend_from_slice(network);
     args.extend(["--output", "json", "--quiet"].map(str::to_string));
     match run_stellar(&args).await {
-        Ok(stdout) => Probe { assessment: assess(&stdout), token_args: token_arg_names(&stdout) },
+        Ok(stdout) => Probe {
+            assessment: assess(&stdout),
+            token_args: token_arg_names(&stdout),
+            constructor: constructor_of(&stdout),
+        },
         Err(e) => {
             let text = e.to_string();
             let cut: String = text.chars().take(PROBE_ERROR_LIMIT).collect();
@@ -285,6 +376,7 @@ pub async fn probe_on(vault: &str, network: &[String]) -> Probe {
             Probe {
                 token_args: Err(format!("The target's contract spec could not be read ({reason}).")),
                 assessment: Assessment::Unreadable(reason),
+                constructor: Constructor::Unknown,
             }
         }
     }
@@ -332,6 +424,7 @@ mod tests {
     const CELENGAN: &str = include_str!("../testdata/interface/celengan.json");
     const STELLARBIN: &str = include_str!("../testdata/interface/stellarbin.json");
     const SEP41_NAMES: &str = include_str!("../testdata/interface/sep41-names.json");
+    const EXTRA_ARG: &str = include_str!("../testdata/interface/extra-arg.json");
 
     fn strings<const N: usize>(names: [&str; N]) -> [String; N] {
         names.map(str::to_string)
@@ -429,6 +522,90 @@ mod tests {
             let err = token_arg_names(spec).unwrap_err();
             assert!(err.starts_with("The target's contract spec could not be read"), "{err}");
         }
+    }
+
+    // ---- the constructor ---------------------------------------------------
+
+    fn constructor(args: &[(&str, &str)]) -> Constructor {
+        Constructor::Declared(args.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect())
+    }
+
+    #[test]
+    fn the_supported_constructor_is_read_from_the_fixtures_and_fits() {
+        for spec in [REFERENCE, SEP41_NAMES] {
+            let found = constructor_of(spec);
+            assert_eq!(found, constructor(&SUPPORTED_CONSTRUCTOR));
+            assert_eq!(found.mismatch(), None);
+        }
+    }
+
+    #[test]
+    fn a_constructor_in_another_order_fits() {
+        let found = constructor(&[("decimals_offset", "u32"), ("asset", "address"), ("symbol", "string"), ("name", "string")]);
+        assert_eq!(found.mismatch(), None);
+    }
+
+    #[test]
+    fn an_argument_the_tool_has_no_value_for_is_a_mismatch() {
+        // The fixture vault of contracts/extra-arg-vault.
+        let found = constructor_of(EXTRA_ARG);
+        assert_eq!(
+            found.mismatch().unwrap(),
+            "The target's constructor needs (name: string, symbol: string, asset: address, \
+             decimals_offset: u32, admin: address); the tool can pass (name: string, symbol: \
+             string, asset: address, decimals_offset: u32). The tool has no value for: admin: \
+             address."
+        );
+        // It still has the whole SEP-56 interface.
+        assert_eq!(assess(EXTRA_ARG), Assessment::Complete);
+    }
+
+    #[test]
+    fn an_argument_the_target_does_not_declare_is_a_mismatch() {
+        let text = constructor(&[("name", "string"), ("symbol", "string"), ("asset", "address")]).mismatch().unwrap();
+        assert!(text.contains("The target does not declare: decimals_offset."), "{text}");
+        assert!(!text.contains("has no value for"), "{text}");
+    }
+
+    #[test]
+    fn a_renamed_argument_shows_on_both_sides() {
+        let text = constructor(&[("name", "string"), ("symbol", "string"), ("underlying", "address"), ("decimals_offset", "u32")])
+            .mismatch()
+            .unwrap();
+        assert!(text.contains("The tool has no value for: underlying: address."), "{text}");
+        assert!(text.contains("The target does not declare: asset."), "{text}");
+    }
+
+    #[test]
+    fn an_argument_with_another_type_is_a_mismatch() {
+        let text = constructor(&[("name", "string"), ("symbol", "string"), ("asset", "address"), ("decimals_offset", "i128")])
+            .mismatch()
+            .unwrap();
+        assert!(text.ends_with("Declared with another type: decimals_offset (declared i128, the tool passes u32)."), "{text}");
+    }
+
+    #[test]
+    fn a_contract_without_a_constructor_is_a_mismatch() {
+        // A spec with functions, none of them a constructor.
+        let found = constructor_of(&spec_with(|_| {}));
+        assert_eq!(found, constructor(&[]));
+        let text = found.mismatch().unwrap();
+        assert!(text.starts_with("The target's constructor takes no arguments; the tool can pass (name"), "{text}");
+        assert!(text.contains("does not declare: name, symbol, asset, decimals_offset."), "{text}");
+    }
+
+    #[test]
+    fn an_unreadable_spec_decides_nothing_about_the_constructor() {
+        for spec in ["not json", "{}", "[]"] {
+            assert_eq!(constructor_of(spec), Constructor::Unknown);
+        }
+        assert_eq!(Constructor::Unknown.mismatch(), None);
+    }
+
+    #[test]
+    fn a_composite_type_is_named_in_the_text() {
+        let text = constructor_of(CELENGAN).mismatch().unwrap();
+        assert!(text.contains("owner: address") && text.contains("YieldTarget"), "{text}");
     }
 
     /// A spec declaring exactly [`SEP56_FUNCTIONS`], with `edit` applied to

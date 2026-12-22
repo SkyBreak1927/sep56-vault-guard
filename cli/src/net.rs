@@ -314,7 +314,7 @@ fn crc16_xmodem(data: &[u8]) -> u16 {
 mod tests {
     use super::*;
     use crate::checks;
-    use crate::interface::{TokenArgNames, TokenArgs};
+    use crate::interface::{Constructor, TokenArgNames, TokenArgs};
     use crate::rpc::{testing, RpcError};
     use std::collections::HashMap;
 
@@ -884,10 +884,10 @@ mod tests {
         checks::check_redeem(TARGET, "alice").await;
         checks::check_convert_to_shares(TARGET, "alice").await;
         checks::check_convert_to_assets(TARGET, "alice").await;
-        checks::check_donation_attack(TARGET, "grace", "bob", false).await;
-        checks::check_overflow_protection(TARGET, "carol", false).await;
-        checks::check_rounding_direction(TARGET, "dave", false).await;
-        checks::check_access_control_probing(TARGET, "erin", "frank", &token_names(), false).await;
+        checks::check_donation_attack(TARGET, "grace", "bob", false, &Constructor::Unknown).await;
+        checks::check_overflow_protection(TARGET, "carol", false, &Constructor::Unknown).await;
+        checks::check_rounding_direction(TARGET, "dave", false, &Constructor::Unknown).await;
+        checks::check_access_control_probing(TARGET, "erin", "frank", &token_names(), false, &Constructor::Unknown).await;
         testing::take_calls()
     }
 

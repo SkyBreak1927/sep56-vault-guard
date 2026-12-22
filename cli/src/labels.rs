@@ -120,9 +120,9 @@ pub fn reason_message(code: &str) -> &'static str {
              absent when it printed none."
         }
         "constructor_mismatch" => {
-            "The vault's constructor does not accept the arguments (name, symbol, asset, \
-             decimals_offset) under these names, so the temporary copy could not be deployed. Not \
-             a finding about the vault."
+            "The vault's constructor does not take exactly the arguments the tool can pass (name: \
+             string, symbol: string, asset: address, decimals_offset: u32), so no temporary copy \
+             was deployed. A limit of the tool, not a finding about the vault. See detail."
         }
         "not_a_standard_vault" => {
             "The vault does not expose what this check needs (query_asset, decimals, or Wasm code \
@@ -218,7 +218,7 @@ mod tests {
             (CheckStatus::Inconclusive, "rpc_timeout"),
             (CheckStatus::Inconclusive, "rpc_rate_limited"),
             (CheckStatus::Inconclusive, "unclassified_error"),
-            (CheckStatus::NotApplicable, "constructor_mismatch"),
+            (CheckStatus::Inconclusive, "constructor_mismatch"),
             (CheckStatus::NotApplicable, "not_a_standard_vault"),
             (CheckStatus::NotApplicable, "token_interface_mismatch"),
         ] {

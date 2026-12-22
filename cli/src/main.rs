@@ -503,14 +503,14 @@ async fn main() {
         ACCESS_OWNER_ACCOUNT,
         ACCESS_OPERATOR_ACCOUNT,
     ];
-    let token_args = match preflight::run(vault, &accounts).await {
+    let (token_args, constructor) = match preflight::run(vault, &accounts).await {
         // Warnings go to stderr in both formats, so stdout stays exactly the
         // payload a consumer parses.
         Ok(preflight) => {
             for warning in &preflight.warnings {
                 eprintln!("[WARN] {warning}");
             }
-            preflight.token_args
+            (preflight.token_args, preflight.constructor)
         }
         Err(mut failure) => {
             failure.mode = mode;
@@ -612,17 +612,17 @@ async fn main() {
             run_tracked(
                 &status_reporter,
                 "donation_attack",
-                checks::check_donation_attack(vault, DONATION_ATTACKER_ACCOUNT, VICTIM_ACCOUNT, read_only),
+                checks::check_donation_attack(vault, DONATION_ATTACKER_ACCOUNT, VICTIM_ACCOUNT, read_only, &constructor),
             ),
             run_tracked(
                 &status_reporter,
                 "overflow_protection",
-                checks::check_overflow_protection(vault, OVERFLOW_DEPLOYER_ACCOUNT, read_only),
+                checks::check_overflow_protection(vault, OVERFLOW_DEPLOYER_ACCOUNT, read_only, &constructor),
             ),
             run_tracked(
                 &status_reporter,
                 "rounding_direction",
-                checks::check_rounding_direction(vault, ROUNDING_DEPLOYER_ACCOUNT, read_only),
+                checks::check_rounding_direction(vault, ROUNDING_DEPLOYER_ACCOUNT, read_only, &constructor),
             ),
             run_tracked(
                 &status_reporter,
@@ -633,6 +633,7 @@ async fn main() {
                     ACCESS_OPERATOR_ACCOUNT,
                     &token_args,
                     read_only,
+                    &constructor,
                 ),
             ),
         )
@@ -866,13 +867,14 @@ mod tests {
     #[tokio::test]
     async fn testnet_read_only_security_checks_only_simulate_on_the_target() {
         let tokens: interface::TokenArgs = Err("not read in this test".to_string());
+        let unread = interface::Constructor::Unknown;
         for check in 0..4 {
             testing::install(fake_vault("100000000", "7"));
             let _ = match check {
-                0 => checks::check_donation_attack(VAULT, "grace", "bob", true).await,
-                1 => checks::check_overflow_protection(VAULT, "carol", true).await,
-                2 => checks::check_rounding_direction(VAULT, "dave", true).await,
-                _ => checks::check_access_control_probing(VAULT, "erin", "frank", &tokens, true).await,
+                0 => checks::check_donation_attack(VAULT, "grace", "bob", true, &unread).await,
+                1 => checks::check_overflow_protection(VAULT, "carol", true, &unread).await,
+                2 => checks::check_rounding_direction(VAULT, "dave", true, &unread).await,
+                _ => checks::check_access_control_probing(VAULT, "erin", "frank", &tokens, true, &unread).await,
             };
             let calls = testing::take_calls();
             let target = invokes_of(&calls, VAULT);
@@ -885,6 +887,30 @@ mod tests {
                 assert!(!call.iter().any(|a| a == VAULT), "{call:?}");
             }
         }
+    }
+
+    /// A constructor the tool cannot call ends all four security checks before
+    /// any deploy, INCONCLUSIVE, with the target's own argument list.
+    #[tokio::test]
+    async fn a_constructor_that_does_not_fit_is_inconclusive_and_deploys_nothing() {
+        let tokens: interface::TokenArgs = Err("not read in this test".to_string());
+        let needs_admin = interface::constructor_of(include_str!("../testdata/interface/extra-arg.json"));
+        testing::install(fake_vault("100000000", "7"));
+        let results = [
+            checks::check_donation_attack(VAULT, "grace", "bob", false, &needs_admin).await,
+            checks::check_overflow_protection(VAULT, "carol", false, &needs_admin).await,
+            checks::check_rounding_direction(VAULT, "dave", false, &needs_admin).await,
+            checks::check_access_control_probing(VAULT, "erin", "frank", &tokens, false, &needs_admin).await,
+        ];
+        let calls = testing::take_calls();
+        for r in &results {
+            assert_eq!(r.status, CheckStatus::Inconclusive, "{}: {}", r.name, r.detail);
+            assert_eq!(r.reason_code, Some("constructor_mismatch"));
+            assert!(r.detail.contains("admin: address") && r.detail.contains("not a finding about the vault"), "{}", r.detail);
+            assert_eq!(labels::reason_for(r).unwrap().code, "constructor_mismatch");
+        }
+        assert!(!calls.iter().any(|c| c.get(1).map(String::as_str) == Some("deploy")), "a copy was deployed");
+        assert_eq!(exit_code(&tally(&results)), 3);
     }
 
     #[test]

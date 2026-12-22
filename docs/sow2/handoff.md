@@ -9,9 +9,9 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `a37d906` | Berisi PR #56–#80, sebelum PR `sow2/constructor-args`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `2487227` | Berisi PR #56–#81, sebelum PR `sow2/security-preread`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/constructor-args`, PR ke `dev-sow2`; lihat
+Branch kerja yang terbuka: `sow2/security-preread`, PR ke `dev-sow2`; lihat
 bagian 2. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
@@ -44,12 +44,16 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #78 | `5442eaf` | D1: `--compare-simulation` (tersembunyi, Testnet saja), `scripts/sim-vs-real-testnet.sh`, hasil enam vault di `sim-vs-real-testnet.md`; koreksi `CLAUDE.md` untuk Mainnet. |
 | #79 | `da31d40` | D1/D3: matriks cakupan 11 pemeriksaan per mode (`coverage-matrix.md`). Dokumen saja. |
 | #80 | `a37d906` | D3: `summary` di respons server, kartu "Vault summary", pesan per `error_kind`, `## Vault summary` dan `## Reasons` di ekspor web. Testnet saja. |
-| `sow2/constructor-args` | PR ini | D1 PR 5 dari 8 (F1 + F2): constructor target dibaca dari spec; yang tidak cocok jadi INCONCLUSIVE `constructor_mismatch` tanpa deploy, dengan daftar argumennya. Fixture Extra Argument Vault. |
+| #81 | `2487227` | D1 PR 5 dari 8 (F1 + F2): constructor target dibaca dari spec; yang tidak cocok jadi INCONCLUSIVE `constructor_mismatch` tanpa deploy, dengan daftar argumennya. Fixture Extra Argument Vault. |
+| `sow2/security-preread` | PR ini | D1 PR 6 dari 8 (F4): hash, `query_asset`, `decimals` target dibaca sekali untuk empat pemeriksaan keamanan, satu kali ulang bila jaringan gagal. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test -p sep56-vault-guard` | 244 lulus (232 unit, 12 tes proses); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/security-preread` |
+| Regresi 9 fixture (JSON), before `cc3b437` segar (`cli/` sama dengan `2487227`) | kesembilannya identik, jumlah dan exit code sesuai | 22 Des 2026, branch `sow2/security-preread` |
+| Panggilan `stellar` per run (Reference, `--command-log`) | 104 menjadi 92; tiap baca awal 4 menjadi 1 | 22 Des 2026, branch `sow2/security-preread` |
 | `cargo test -p sep56-vault-guard` | 236 lulus (224 unit, 12 tes proses); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/constructor-args` |
 | Regresi 9 fixture (JSON), before `a37d906` segar | kesembilannya identik, jumlah dan exit code sesuai | 22 Des 2026, branch `sow2/constructor-args` |
 | Web 127 lulus, lint 0 error, `npm run build` lolos; server 16 lulus | kode server dan web berubah, CLI tidak | 22 Des 2026, branch `sow2/web-summary` |
@@ -125,12 +129,13 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   Dicatat saja; layak ditinjau di PR 7.
 - Alasan selain `same` pada `--compare-simulation` hanya lewat unit test.
 - Satu panggilan baca kadang gagal di Testnet dan berhasil saat diulang
-  (terlihat 21 dan 22 Des 2026). Hasilnya INCONCLUSIVE; penyebabnya belum
-  diketahui.
+  (terlihat 21 dan 22 Des 2026). Penyebabnya belum diketahui. Pembacaan awal
+  untuk pemeriksaan 8–11 kini diulang sekali; pembacaan lain tetap
+  INCONCLUSIVE. Pengulangan itu sendiri belum terlihat di run nyata.
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
-PR 1 (#67), PR 2 (#71), PR 3 (#75) dan PR 4 (#77) sudah masuk `dev-sow2`.
+PR 1 (#67), PR 2 (#71), PR 3 (#75), PR 4 (#77) dan PR 5 (#81) sudah masuk `dev-sow2`.
 Keputusan untuk PR 5–7 ada di `design-mainnet-readonly.md` bagian 11.
 Sejak PR 4 run Mainnet menjalankan pemeriksaan
 baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
@@ -139,8 +144,8 @@ baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
 | PR | Isi |
 |---|---|
 | 4 | Selesai (#77). |
-| 5 | Selesai di `sow2/constructor-args`: argumen constructor dari spec, `constructor_mismatch` INCONCLUSIVE sebelum deploy. |
-| 6 | F4: constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan. |
+| 5 | Selesai (#81): argumen constructor dari spec, `constructor_mismatch` INCONCLUSIVE sebelum deploy. |
+| 6 | Selesai di `sow2/security-preread`: F4, constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan keamanan. |
 | 7 | 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |
 | 8 | Script regresi, docs, contoh laporan, matriks cakupan, bukti Mainnet. |
 

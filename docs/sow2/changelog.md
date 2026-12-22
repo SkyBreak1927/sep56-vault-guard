@@ -4,6 +4,49 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-22 — The target is read once for the security checks, PR 6 of 8 (Deliverable 1)
+
+Branch `sow2/security-preread`, base `dev-sow2` at `2487227`. F4 of
+`design-constructor-params.md`; decision 4 in `design-mainnet-readonly.md`
+section 11.
+
+| Item | What was done | Status |
+|---|---|---|
+| One read for four checks | `checks::read_target` reads the Wasm hash, `query_asset` and the two `decimals` once, compares the constructor, and hands the result to the 4 security checks | TERBUKTI (unit tests; command log) |
+| A mismatch or a failed read | It is the result of all four, with no deploy. The 7 conformance checks do not wait for it and still run | TERBUKTI (unit tests) |
+| One more try | After 3 s, when the RPC was not reached, answered HTTP 429, or the failure had no text. Then INCONCLUSIVE `network_error` on the four rows | TERBUKTI (unit tests). In a real run: BELUM |
+
+Chosen here, not in the decision text:
+
+- HTTP 429 keeps its own reason (`rpc_rate_limited`) after the second try, and a
+  read stopped by the time limit is not repeated (`rpc_timeout`), as documented
+  since #76.
+- A failure without any error text is tried again too. Such single reads were
+  seen on 21 and 22 Dec 2026, and with one shared read a single one would now
+  end four rows instead of one.
+
+Commands of one run on the Reference Vault, from `--command-log`:
+
+| Read of the target for the 4 security checks | Before (`2487227`) | After (`e1627c6`) |
+|---|---|---|
+| Wasm hash (without the one of preflight) | 4 | 1 |
+| `query_asset` | 4 | 1 |
+| `decimals` of the vault | 4 | 1 |
+| `decimals` of the underlying asset | 4 | 1 |
+| All `stellar` commands of the run | 104 | 92 |
+
+TERBUKTI. The "before" binary was built at `cc3b437`, whose `cli/` is the same as
+at `2487227`. Files: `sep56-binaries/preread-20261222/` (outside the repo).
+
+Verification (22 Dec 2026):
+
+- `cargo test`: 244 passed (232 unit, 12 process), 8 new. `clippy`: only the
+  existing warning in `markdown.rs`. Web 127 and server 16 passed, lint 0
+  errors. TERBUKTI.
+- JSON regression, 9 fixtures, before = `cc3b437` (the same `cli/` as
+  `2487227`, fresh run), after = `e1627c6`: identical, with the expected counts
+  and exit codes. TERBUKTI.
+
 ## 2026-12-22 — The target's constructor in the report, PR 5 of 8 (Deliverable 1)
 
 Branch `sow2/constructor-args`, base `dev-sow2` at `a37d906`. F1 and F2 of

@@ -9,11 +9,9 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `c2875df` | Berisi PR #56–#83, sebelum PR `sow2/copy-funding`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `c2875df` + PR `sow2/copy-funding` | Berisi PR #56–#83 dan PR `sow2/copy-funding`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/copy-funding` (berhenti karena regresi
-belum 9/9 identik), untuk PR ke `dev-sow2`; lihat
-bagian 2. Branch lokal lama yang punya commit di luar remote:
+Tidak ada branch kerja lain yang terbuka selain yang memuat berkas ini. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -48,14 +46,14 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #81 | `2487227` | D1 PR 5 dari 8 (F1 + F2): constructor target dibaca dari spec; yang tidak cocok jadi INCONCLUSIVE `constructor_mismatch` tanpa deploy, dengan daftar argumennya. Fixture Extra Argument Vault. |
 | #82 | `fabe799` | D1 PR 6 dari 8 (F4): hash, `query_asset`, `decimals` target dibaca sekali untuk empat pemeriksaan keamanan, satu kali ulang bila jaringan gagal. |
 | #83 | `c2875df` | D1 PR 7 dari 8: empat pemeriksaan keamanan run Mainnet pada salinan Testnet dari WASM-nya; `copy_not_reproducible`, `testnet_not_ready`, `--skip-security-copy`. |
-| `sow2/copy-funding` | belum ada PR, belum merge | D1: biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
+| #84 | lihat `git log` | D1 (`sow2/copy-funding`): biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
 | `cargo test -p sep56-vault-guard` | 267 lulus (255 unit, 12 tes proses), 1 diabaikan (dijalankan manual); clippy hanya warning lama; web 127, server 16, lint 0 error | 23 Des 2026, branch `sow2/copy-funding` |
-| Regresi 9 fixture (JSON), before `3ca12b6` segar (`cli/` sama dengan `c2875df`) | **belum 9/9**: 6 identik; `vault-b`, `blind`, `positive-control` berbeda karena satu baris INCONCLUSIVE `unclassified_error`; ulangan: `blind` dan `positive-control` identik, `vault-b` berbeda lagi karena binary lama gagal men-deploy salinan | 23 Des 2026, branch `sow2/copy-funding` |
+| Regresi 9 fixture (JSON), before `3ca12b6` segar (`cli/` sama dengan `c2875df`) | lolos dengan catatan gangguan RPC Testnet: 6 identik di run pertama; `blind` dan `positive-control` identik di ulangan 1, `vault-b` di ulangan 3; tidak pernah PASS↔FAIL (tabel semua run di `changelog.md` 23 Des) | 23 Des 2026, branch `sow2/copy-funding` |
 | Kode baru 40 kB di-upload alat lewat `aegis-copy`, lalu empat pemeriksaan | 3 PASS, 1 FAIL (`donation_attack`); 7.702 XLM + 51 XLM | 22 Des 2026, branch `sow2/copy-funding` |
 | `cargo test -p sep56-vault-guard` | 261 lulus (249 unit, 12 tes proses), 1 diabaikan (transaksi Testnet, dijalankan manual); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/mainnet-copy` |
 | Regresi 9 fixture (JSON), before `e1627c6` segar (`cli/` sama dengan `fabe799`) | kesembilannya identik, jumlah dan exit code sesuai | 22 Des 2026, branch `sow2/mainnet-copy` |
@@ -150,6 +148,12 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   (terlihat 21 dan 22 Des 2026). Penyebabnya belum diketahui. Pembacaan awal
   untuk pemeriksaan 8–11 kini diulang sekali; pembacaan lain tetap
   INCONCLUSIVE. Pengulangan itu sendiri belum terlihat di run nyata.
+- Aturan regresi sejak 23 Des 2026 (keputusan Pandebu): beda yang hanya berupa
+  baris INCONCLUSIVE karena panggilan gagal sementara boleh diulang maksimal 3
+  kali; lolos bila satu run "after" sama dengan acuan dan tidak pernah ada
+  PASS↔FAIL. Berhenti bila ada PASS↔FAIL, baris yang sama INCONCLUSIVE di semua
+  run "after", atau branch mengubah kode pemeriksaan yang barisnya berbeda.
+  Akun uji di bawah 5.000 XLM diisi ulang dulu dengan `stellar keys fund`.
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 

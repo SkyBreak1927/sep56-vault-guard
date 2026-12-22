@@ -25,15 +25,35 @@ Verification (23 Dec 2026):
   `clippy`: only the existing warning in `markdown.rs`. Web 127 and server 16
   passed, lint 0 errors. TERBUKTI.
 - JSON regression, 9 fixtures, before = `3ca12b6` (the same `cli/` as
-  `c2875df`, fresh run), after = `9ea9c4e`: **not 9 of 9
-  identical, so this branch is not merged.** Six were identical in the first run.
-  Each difference was one row that was INCONCLUSIVE `unclassified_error` on one
-  side: Vault B `redeem` (after), Blind `donation_attack` (after), Positive
-  Control `mint` (before). The three were repeated with a fresh "before": Blind
-  and Positive Control identical; Vault B differed again, because the **old**
-  binary could not deploy its copy for `donation_attack`. The new binary gave the
-  expected counts and exit code for all three in the repeat. TERBUKTI. Why single
-  calls fail without an error text: BELUM.
+  `c2875df`), after = `9ea9c4e` (the same `cli/` as the head of the branch):
+  passed under the rule below, with Testnet RPC disturbance. TERBUKTI.
+  Six fixtures were identical in the first run. The other three needed repeats:
+
+  | Fixture, run | Before | After | Cause of the INCONCLUSIVE row |
+  |---|---|---|---|
+  | Vault B, first | as expected | `redeem` INCONCLUSIVE | One `total_assets()` read failed without a text and worked when repeated |
+  | Vault B, repeat 1 | `donation_attack` INCONCLUSIVE | as expected | The deploy of the copy failed without a text |
+  | Vault B, repeat 2 | as expected | `withdraw` INCONCLUSIVE | One `total_assets()` read, as in the first run |
+  | Vault B, repeat 3 | as expected | as expected, identical | |
+  | Blind, first | as expected | `donation_attack` INCONCLUSIVE | A `deposit()` call failed without a text |
+  | Blind, repeat 1 | as expected | as expected, identical | |
+  | Positive Control, first | `mint` INCONCLUSIVE | as expected | A `mint()` call failed without a text |
+  | Positive Control, repeat 1 | as expected | as expected, identical | |
+
+  Rule (decision of Pandebu, 23 Dec 2026): a difference that is only
+  INCONCLUSIVE rows may be repeated up to 3 times; it passes when one "after" run
+  equals the expected result and no run has a PASS↔FAIL. No run had one. The
+  branch changes one part of `donation_attack`, the account that deploys the
+  copy. A normal Testnet run gives no such account, so the check's own account
+  deploys as before (read). Pandebu accepted that row with this note.
+  The failures occur with both binaries. Their root cause on Testnet: BELUM.
+- The accounts below 5,000 XLM were refilled through Friendbot before repeat 2:
+  alice 3,732 → 13,732, dave 4,808 → 14,808, erin 4,237 → 14,237, grace 3,182 →
+  13,182. This shows again that Friendbot refills an existing account. TERBUKTI.
+- The upload price is not fixed: nearly all of it is rent for storage on Testnet,
+  and that rate moves with the size of Testnet's state
+  ([`copy-upload-cost.md`](copy-upload-cost.md)). TERBUKTI for the measured hour;
+  how it develops: BELUM.
 
 ## 2026-12-22 — Security checks of a Mainnet run on a Testnet copy, PR 7 of 8 (Deliverable 1)
 

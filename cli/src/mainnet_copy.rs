@@ -178,14 +178,16 @@ fn choose_payer(payers: &Payers, first: &str, fee: Option<f64>) -> Result<Payer,
     Ok(Payer { name: name.clone(), deploys: false })
 }
 
-/// How to get an account that can pay `fee`.
+/// How to get an account that can pay `fee`. Friendbot also adds 10,000 XLM to an
+/// account that exists and has run low (seen on 22 Dec 2026 with 2,247 XLM).
 fn how_to_fund(fee: f64) -> String {
     let need = fee + DEPLOY_RESERVE_XLM;
     format!(
         "Give `{COPY_ACCOUNT}` at least {need:.0} XLM: `stellar keys generate {COPY_ACCOUNT} --network \
-         testnet --fund` creates it with 10,000 XLM from Friendbot. If that is not enough, fund \
-         another new identity the same way and send its XLM with `stellar tx new payment \
-         --source-account <name> --destination {COPY_ACCOUNT} --amount <stroops> --network testnet`."
+         testnet --fund` creates it with 10,000 XLM from Friendbot, and `stellar keys fund \
+         {COPY_ACCOUNT} --network testnet` refills it. If that is not enough, fund another new \
+         identity and send its XLM with `stellar tx new payment --source-account <name> \
+         --destination {COPY_ACCOUNT} --amount <stroops> --network testnet`."
     )
 }
 

@@ -4,7 +4,7 @@ import { ArrowRightIcon, ShieldCheckIcon } from '@/components/Icons'
 import { SmartLink } from '@/components/SmartLink'
 import { fieldLabel } from '@/components/styles'
 
-/** Checks previewed per group; the full list is one click away in the docs. */
+/** Checks previewed per group; the full list is on the coverage page of the docs. */
 const PREVIEW = 4
 
 /** Shown before the first run: explains what appears here and previews the suite that will run. */
@@ -43,7 +43,7 @@ export function ReportEmptyState() {
 
       <div className="border-t border-line pt-space-lg md:col-start-2 md:row-start-1 md:self-center md:justify-self-end md:border-t-0 md:pt-0 xl:flex xl:items-center xl:self-stretch xl:border-l xl:pl-space-xl">
         <SmartLink
-          href={siteLinks.docs}
+          href={siteLinks.coverage}
           className="inline-flex items-center gap-space-sm text-label-md whitespace-nowrap text-accent no-underline transition-colors duration-150 ease-out can-hover:text-accent-hover"
         >
           View all {CHECK_DEFS.length} checks

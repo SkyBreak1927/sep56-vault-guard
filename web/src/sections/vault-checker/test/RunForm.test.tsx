@@ -32,6 +32,7 @@ function chooseMainnet() {
 describe('Testnet, the default', () => {
   it('has the consent box and no Mainnet field, and runs with the vault alone', () => {
     expect(screen.getByText('Before you run this')).toBeTruthy()
+    expect(screen.getByText(/To check a Mainnet vault, choose Mainnet above\./)).toBeTruthy()
     expect(screen.queryByText('Mainnet runs are read-only')).toBeNull()
     expect(screen.queryByLabelText(/Depositor address/)).toBeNull()
 

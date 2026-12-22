@@ -100,6 +100,20 @@ describe('docs content', () => {
   })
 })
 
+describe('Check API page', () => {
+  it('lists every error kind of the server with its HTTP status', () => {
+    const server = readFileSync(resolve(__dirname, '../../../../server/index.js'), 'utf8')
+    const kinds = [...server.matchAll(/^ {2}(\w+): \{ http: (\d+), retryable: (?:true|false) \}/gm)]
+    expect(kinds.length).toBeGreaterThan(0)
+    const table = getDocsPage('api')!.sections.find((s) => s.id === 'get-check')!.blocks.find((b) => b.type === 'table')!
+    const rows = table.type === 'table' ? table.rows : []
+    for (const [, kind, http] of kinds) {
+      expect(rows.some(([status, body]) => status === `\`${http}\`` && body.includes(`"${kind}"`)), `${kind} ${http}`).toBe(true)
+    }
+    expect(rows.map(([status]) => status)).not.toContain('`502`')
+  })
+})
+
 describe('coverage table', () => {
   const block = getDocsPage('coverage')!.sections[0].blocks.find((b) => b.type === 'table')!
   const rows = block.type === 'table' ? block.rows : []

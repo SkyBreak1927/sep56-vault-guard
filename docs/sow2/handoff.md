@@ -9,9 +9,9 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `27c30cc` | Berisi PR #56–#77. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `5442eaf` | Berisi PR #56–#78. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/sim-vs-real`, PR ke `dev-sow2`; lihat
+Branch kerja yang terbuka: `sow2/coverage-matrix`, PR ke `dev-sow2`; lihat
 bagian 2. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
@@ -41,7 +41,8 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #75 | `f6e0c4a` | D1 PR 3 dari 8: ringkasan vault (`## Vault summary`, `--summary-file`, blok teks). Koreksi: catatan sebelumnya menyebut branch `sow2/vault-summary` seolah PR belum bernomor; PR-nya #75. |
 | #76 | `367a920` | D3: penguatan backend (kode HTTP, `error_kind`, `retryable`, `preflight`, `notice`; CLI `rpc_unavailable`, `rpc_timeout`, `rpc_rate_limited`, batas waktu per perintah). Catatan rilis: `release-notes-backend.md`. |
 | #77 | `27c30cc` | D1 PR 4 dari 8: `--read-only` (Testnet opsional, Mainnet selalu), `--depositor`/`--holder`, pemeriksaan 2–5 disimulasikan, `missing_input`, `insufficient_shares`, `security_checks_pending`; run Mainnet kini menjalankan pemeriksaan baca-saja setelah preflight. |
-| `sow2/sim-vs-real` | belum di-merge | D1: `--compare-simulation` (tersembunyi, Testnet saja), `scripts/sim-vs-real-testnet.sh`, hasil enam vault di `sim-vs-real-testnet.md`; koreksi `CLAUDE.md` untuk Mainnet. |
+| #78 | `5442eaf` | D1: `--compare-simulation` (tersembunyi, Testnet saja), `scripts/sim-vs-real-testnet.sh`, hasil enam vault di `sim-vs-real-testnet.md`; koreksi `CLAUDE.md` untuk Mainnet. |
+| `sow2/coverage-matrix` | belum di-merge | D1/D3: matriks cakupan 11 pemeriksaan per mode (`coverage-matrix.md`). Dokumen saja. |
 
 ## 3. Tes (TERBUKTI)
 
@@ -111,6 +112,9 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 - `.claude/launch.json` masih menunjuk `web/serve.ps1` yang tidak ada
   (TERBUKTI, dibaca); pakai `npm run dev` di `web/`.
 
+- Di run Mainnet, baris pemeriksaan 8–11 (NOT_APPLICABLE, tidak dijalankan)
+  tetap berlabel `runs_on: temporary_copy` (TERBUKTI, dibaca di `labels.rs`).
+  Dicatat saja; layak ditinjau di PR 7.
 - Alasan selain `same` pada `--compare-simulation` hanya lewat unit test.
 - Satu panggilan baca kadang gagal di Testnet dan berhasil saat diulang
   (terlihat 21 dan 22 Des 2026). Hasilnya INCONCLUSIVE; penyebabnya belum
@@ -175,11 +179,11 @@ baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
 
 | Item | Keadaan |
 |---|---|
-| Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Selesai di `sow2/sim-vs-real` (belum di-merge); hasil di `sim-vs-real-testnet.md`. 24 transaksi, 24 `same` (TERBUKTI, 22 Des 2026). |
+| Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Selesai (#78); hasil di `sim-vs-real-testnet.md`. 24 transaksi, 24 `same` (TERBUKTI, 22 Des 2026). |
 | Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web belum menampilkan field baru. |
 | Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
 | Web UI: opsi Mainnet, pemberitahuan baca-saja, ringkasan vault | Ditunda setelah CLI (D11); belum ada desain. |
-| Matriks cakupan publik | Desain menaruhnya di `docs/sow2/`; bentuk publiknya belum ditentukan. |
+| Matriks cakupan publik | Selesai di `sow2/coverage-matrix` (belum di-merge): `coverage-matrix.md`. README perlu tautan ke sana (BELUM, sengaja tidak diubah di PR itu). Nomor baris di catatan kaki berlaku untuk `5442eaf`; perbarui saat PR 7 masuk. |
 | Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
 | SECURITY.md (PR 8 hanya menyebut README dan docs lain), video demo, Completion Report | Belum direncanakan. |
 

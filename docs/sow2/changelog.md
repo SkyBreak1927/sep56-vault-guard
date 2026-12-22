@@ -4,6 +4,15 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-22 — Coverage matrix (Deliverables 1 and 3)
+
+Branch `sow2/coverage-matrix`. Document only: `coverage-matrix.md`, the 11
+checks in three modes (Testnet, Testnet `--read-only`, Mainnet read-only), with
+the source line of each cell, what "read-only" means, and its limits. The four
+security checks on Mainnet are written as pending (PR 7). TERBUKTI (each cell
+read from the code at `5442eaf`; the behaviour on a Mainnet vault is BELUM).
+The README does not link to it yet.
+
 ## 2026-12-22 — Simulated and real results on 6 vaults (Deliverable 1)
 
 Branch `sow2/sim-vs-real`, base `dev-sow2` at `27c30cc`. Results:

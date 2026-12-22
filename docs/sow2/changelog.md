@@ -4,6 +4,39 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-22 — The target's constructor in the report, PR 5 of 8 (Deliverable 1)
+
+Branch `sow2/constructor-args`, base `dev-sow2` at `a37d906`. F1 and F2 of
+`design-constructor-params.md`; decisions of Pandebu of 22 Dec 2026
+(`design-mainnet-readonly.md` section 11).
+
+| Item | What was done | Status |
+|---|---|---|
+| Constructor read | The preflight spec read also keeps the arguments of `__constructor` (`interface::Constructor`). No extra call | TERBUKTI (unit tests; Testnet run) |
+| Compared before the deploy | Names and types must be exactly `name: string, symbol: string, asset: address, decimals_offset: u32`, in any order. Otherwise the 4 security checks end before any deploy | TERBUKTI (unit test with the recording runner; Testnet run: 0 deploys, 4 before) |
+| Status | `constructor_mismatch` is now INCONCLUSIVE, not NOT_APPLICABLE, so such a run ends with exit code 3 instead of 0 when nothing failed | TERBUKTI |
+| Detail | What the target needs, what the tool can pass, and which arguments differ | TERBUKTI |
+| Spec that cannot be read | Nothing is decided; the deploy is tried as before, and an "unexpected argument" text is `constructor_mismatch` | TERBUKTI (unit tests) |
+| Fixture | `contracts/extra-arg-vault`, `CA2C5X74JTABF5HD6F2SWHQYRFJIEJLV5CBELQYIH66DH5LG65LMSPZW` (Testnet), constructor with `admin: address`. Not in the 9 regression fixtures | TERBUKTI |
+
+Extra Argument Vault, same vault, two runs: before (`a37d906`) 7 PASS and 4
+INCONCLUSIVE `unclassified_error` with no error text; after, 7 PASS and 4
+INCONCLUSIVE `constructor_mismatch` naming `admin: address`. Exit 3 both times.
+Files: `sep56-binaries/extra-arg-20261222/` (outside the repo).
+
+Consequence of the exact rule: a constructor with an additional argument of an
+option type, or with `decimals_offset` of another integer type, is also a
+mismatch. Whether Stellar CLI could have deployed such a copy without that value
+was not tried (BELUM); no such vault is known.
+
+Verification (22 Dec 2026):
+
+- `cargo test`: 236 passed (224 unit, 12 process), 10 new. `clippy`: only the
+  existing warning in `markdown.rs`. Web 127 and server 16 passed, lint 0
+  errors. TERBUKTI.
+- JSON regression, 9 fixtures, before = `a37d906`, after = `cc3b437`:
+  identical, with the expected counts and exit codes. TERBUKTI.
+
 ## 2026-12-22 — Vault summary and run errors in the web app (Deliverable 3)
 
 Branch `sow2/web-summary`, base `dev-sow2` at `da31d40`. Testnet only; the

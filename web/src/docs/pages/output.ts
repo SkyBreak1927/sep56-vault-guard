@@ -25,7 +25,7 @@ export const output: DocsPage = {
             ],
             [
               '`NOT_APPLICABLE`',
-              "The check does not fit this vault's design, for example a constructor the security checks cannot use to deploy their copy. Not a finding about the vault.",
+              "The check does not fit this vault's design, for example a vault without `query_asset`, which the security checks need to deploy their copy. Not a finding about the vault.",
             ],
           ],
         ),
@@ -152,8 +152,8 @@ export const output: DocsPage = {
             ['`unclassified_error`', 'INCONCLUSIVE', 'An error the tool could not classify. The error text is in `raw_error` and in `detail` when the CLI printed any; when it printed none, `raw_error` is absent.'],
             [
               '`constructor_mismatch`',
-              'NOT_APPLICABLE',
-              "The vault's constructor does not accept the arguments `(name, symbol, asset, decimals_offset)` under these names, so the security checks cannot deploy their copy.",
+              'INCONCLUSIVE',
+              "The vault's constructor does not take exactly the arguments the tool can pass, `(name, symbol, asset, decimals_offset)`, so no copy was deployed. The detail lists the arguments the vault needs.",
             ],
             [
               '`not_a_standard_vault`',

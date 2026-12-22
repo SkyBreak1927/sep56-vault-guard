@@ -101,18 +101,27 @@ The deploy prints the new contract address. It creates a real (empty) contract
 on Testnet. Run on the Blind vault's Wasm with the Blind token and offset 3, it
 succeeded. Giving the arguments in another order also succeeded.
 
-**When the constructor does not fit:**
+**When the constructor does not fit.** The checker reads the constructor from
+the contract's spec before the run and compares names and types. If they are not
+exactly the four above, nothing is deployed and the four security checks end as
+`INCONCLUSIVE` with `constructor_mismatch`. The detail lists the arguments the
+vault needs and the ones the tool can pass:
 
-| Constructor | What `stellar` prints | What the checker reports |
-|---|---|---|
-| Another argument name (for example `underlying` instead of `asset`) | `error: unexpected argument '--underlying' found` and a `Usage: __constructor …` line | `NOT_APPLICABLE` with `constructor_mismatch` on the four security checks. The CLI text was run; the checker result on a real vault has not been seen. |
-| Fewer arguments than the four (for example no `decimals_offset`) | `unexpected argument '--decimals_offset' found` | The same. |
-| An argument the checks do not send is required (for example `admin`) | With `--quiet`: nothing, exit code 1. Without it: `Missing required argument 'admin' of type address` | Expected from reading the code: `INCONCLUSIVE` with `unclassified_error` and the detail `No error text was available.` **Not seen on a real vault.** |
+| Constructor | Part of the detail |
+|---|---|
+| Another argument name (for example `underlying` instead of `asset`) | `The tool has no value for: underlying: address. The target does not declare: asset.` |
+| Fewer arguments than the four (for example no `decimals_offset`) | `The target does not declare: decimals_offset.` |
+| One more argument (for example `admin`) | `The tool has no value for: admin: address.` |
+| Another type | `Declared with another type: decimals_offset (declared i128, the tool passes u32).` |
+| No constructor | `The target's constructor takes no arguments; …` |
 
-Two details about that table. The `Usage:` line `stellar` prints lists only the
-arguments before the one it rejected, so it is not the full constructor; use the
-spec read above for that. And the checker runs `stellar` with `--quiet`, so the
-last row shows no text there.
+The `admin` row was run on Testnet, on the Extra Argument Vault in
+`VAULT_CHECKS.md`. The other rows are covered by unit tests only.
+
+If the spec cannot be read, the checker tries the deploy. `stellar` then rejects
+an unknown argument by name (`unexpected argument '--decimals_offset' found`),
+which is also `constructor_mismatch`. A missing one prints nothing with
+`--quiet`, and the row is `INCONCLUSIVE` with `unclassified_error`.
 
 A vault with another constructor is not covered by the four security checks
 today. The seven conformance checks still run. The result is a limit of the
@@ -258,10 +267,8 @@ Testnet tokens have no monetary value, so spending them costs nothing real.
   copy of the vault; they deploy it, attack it, and only read the target.
 - **Testnet only.** There is no option to point the checker at another network.
 - **A vault with a different constructor** cannot be covered by the four
-  security checks, because the temporary copy cannot be deployed. Other argument
-  names give `NOT_APPLICABLE`; a constructor that requires an argument the
-  checks do not send is expected to give `INCONCLUSIVE` (not yet seen on a real
-  vault). See "Constructor requirements for the security checks" in section 3.
+  security checks, because the temporary copy cannot be deployed. They end as
+  `INCONCLUSIVE` with `constructor_mismatch`. See "Constructor requirements for the security checks" in section 3.
 - **A short balance is recognised by reading the account's balance.** After a
   rejected `deposit`, `mint` or token `transfer`, the tool reads the paying
   account's balance. If that read fails, the result stays `unclassified_error`.

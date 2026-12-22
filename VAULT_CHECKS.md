@@ -13,6 +13,7 @@ The CLI (`cli/`) is a generic SEP-56 conformance checker, not a tool hardcoded t
 - **`--vault <contract_address>`** selects the target vault to check (defaults to our own reference vault deployment if omitted). All checks operate against whatever address is passed here.
 - The 7 **Positive Conformance** checks call read/write functions directly on the target vault and inspect real state changes (`total_assets()`, share balances, etc.) — they touch the target vault's live state.
 - The 4 **Security/Adversarial** checks never touch the target vault's own state. Each one first resolves the target vault's Wasm hash (`fetch_wasm_hash()`, via `stellar contract info hash`), underlying asset (`query_asset()`), and **actual `decimals_offset`** (derived as `vault.decimals() - underlying_asset.decimals()`, since the vault exposes no direct getter for it), then **deploys its own fresh, throwaway clone** built from that exact configuration, and runs the adversarial scenario against the clone. This makes the security checks safe to run against any real, in-use vault without risking its funds or state, while still testing the exact contract code, asset, and offset the target actually uses — see [Demo/Validation Vaults](#demovalidation-vaults) below for evidence this generalization actually works, not just for the default `decimals_offset = 0` case.
+- **A constructor the tool cannot call.** The clone needs a constructor of exactly `name: string, symbol: string, asset: address, decimals_offset: u32` (any order). The target's constructor is read from its spec in preflight; any other one ends the 4 security checks as INCONCLUSIVE `constructor_mismatch` before anything is deployed, and the detail lists what the target needs and what the tool can pass. See the [Extra Argument Vault](#extra-argument-vault--a-constructor-with-one-more-argument-decimals_offset--0).
 - **Events are not checked.** The checker never reads or verifies the events a vault emits (the SEP-56 `Deposit` and `Withdraw` events included). A vault that emits wrong events, or none, can still PASS every check.
 - All checks are implemented in `cli/src/checks/mod.rs`; the subprocess wrapper around the `stellar` CLI lives in `cli/src/rpc.rs`.
 - **Labels on every result (since SOW 2).** Every row of the JSON and Markdown output carries:
@@ -388,6 +389,15 @@ Here the dead-shares constant equals the donation size used by the check, which 
 - **Vault address**: `CBMB3D7H22CARRIQX3CXEABXBY7QXSYCG4JJ5LL5DD3T3DHE46GNH5O4` (name `Reverting Max Vault`, symbol `RMV`, same native XLM asset as the reference vault). Code: `contracts/reverting-max-vault`, a copy of `contracts/reference-vault` in which `max_deposit`, `max_mint`, `max_withdraw` and `max_redeem` always revert.
 - **Run**: CLI `sep56-vault-guard 0.5.0`, `--output json`, 2026-10-18, exit code `1`. Output: [docs/sample-reports/reverting-max-vault.json](docs/sample-reports/reverting-max-vault.json).
 - **Result**: 6 PASS, 4 INCONCLUSIVE (`deposit`, `mint`, `withdraw`, `redeem`, all with reason `unclassified_error`), 1 FAIL (`donation_attack`). Exit code is `1` because a FAIL wins over INCONCLUSIVE.
+
+### Extra Argument Vault — a constructor with one more argument (`decimals_offset = 0`)
+
+- **Vault address**: `CA2C5X74JTABF5HD6F2SWHQYRFJIEJLV5CBELQYIH66DH5LG65LMSPZW` (name `Extra Argument Vault`, symbol `EXARG`, same native XLM asset as the reference vault). Deployed on 2026-12-22 by the project's test identity `alice`. Wasm hash `510640c8a61f54dcf89685c30e58d4e7c36e970cb859d3a0adbd9cee575add1e`.
+- **Code**: `contracts/extra-arg-vault`, a copy of `contracts/reference-vault` whose constructor also needs `admin: Address`. The address is stored and nothing reads it.
+- **Purpose**: shows what the security checks report when they cannot construct their temporary copy. It is **not** one of the 9 regression fixtures.
+- **Runs** (`--output json`, 2026-12-22, both exit code `3`, 7 PASS and 4 INCONCLUSIVE):
+  - Before the change (`a37d906`): the four security rows were `unclassified_error`, "No error text was available.", after four deploy attempts.
+  - With the change: `constructor_mismatch`; the detail names `admin: address`, and no deploy was attempted.
 
 ### SEP-41 Names Vault — SEP-41 parameter names on `approve` / `allowance` (`decimals_offset = 0`)
 

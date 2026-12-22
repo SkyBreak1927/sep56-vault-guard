@@ -491,3 +491,15 @@ left as it is.
 | 8: `mainnet_read_only` mode comes in PR 4 | The preflight object and its Markdown report already carry it | Without it a Mainnet report would say `testnet` |
 | not described | After a passed Mainnet preflight: `mainnet_checks_not_available`, exit 2 | No check exists for Mainnet yet; exit 0 would read as a pass |
 
+## 11. Decisions for PR 5 to 7 (Pandebu, 22 Dec 2026)
+
+| # | Decision |
+|---|---|
+| 1 | A constructor that lacks an argument or differs is INCONCLUSIVE `constructor_mismatch` on Testnet, not NOT_APPLICABLE. This replaces the row in section 5 and the second item of step 3 in section 6. |
+| 2 | Its text is built from the spec already read, without another deploy, and names what the vault needs and what the tool supports. |
+| 3 | One new Testnet vault with an additional constructor argument is the fixture for PR 5, outside the 9 regression fixtures. |
+| 4 | PR 6: when an initial read (hash, `query_asset`, `decimals`) fails because of the network, it is tried once more after a short pause; if it fails again the four security rows are INCONCLUSIVE `network_error`. |
+| 5 | PR 7: when the Testnet identities are not ready in a Mainnet run, only the four security rows are INCONCLUSIVE; the other checks still run. |
+| 6 | PR 7: the copy is always made in a Mainnet run; `--skip-security-copy` makes the four rows NOT_APPLICABLE `skipped_by_user`. |
+| 7 | No SEP-56 vault on Mainnet yet: the full Mainnet path is shown by unit tests and the recording runner, and a real run is marked BELUM. |
+

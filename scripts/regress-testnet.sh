@@ -23,11 +23,8 @@
 #     against these fixtures.
 set -u -o pipefail
 
-NETWORK=testnet
-TESTNET_PASSPHRASE='Test SDF Network ; September 2015'
-BLIND_TOKEN=CCNIPWVKCN225GVSFC77LBI6Y4TZLQRR3LUTS7JLGBXED3Y2PMDI6SSG
-MINT_ADMIN=alice
-MAX_MINT=500000000   # smallest-unit cap for one mint call
+# shellcheck source=testnet-common.sh
+. "$(dirname "$0")/testnet-common.sh" || exit 2
 
 # name|vault|expected PASS|FAIL|INCONCLUSIVE|exit code
 FIXTURES=(
@@ -41,18 +38,6 @@ FIXTURES=(
   "reverting-max|CBMB3D7H22CARRIQX3CXEABXBY7QXSYCG4JJ5LL5DD3T3DHE46GNH5O4|6|1|4|1"
   "sep41-names|CDTVHZ2EGTROAUVERX2YVN6GF7PTRWBMHHLKSWCQYQEYXIUTPXILUEIM|11|0|0|0"
 )
-
-# account|balance needed at the start of one Blind run|spent by one run
-# (spent is a safe upper bound; it decides how much extra a second run needs)
-BLIND_NEEDS=(
-  "alice|10000000|0"
-  "bob|5000000|5000000"
-  "dave|100000|10000"
-  "erin|10000000|10000000"
-  "grace|100000001|60000000"
-)
-
-die() { echo "ABORT: $*" >&2; exit 2; }
 
 BEFORE=""; AFTER=""; ONLY=""; TOPUP=1; TEXTMAP=""
 OUT="$(cd "$(dirname "$0")/.." && pwd)/target/regress"
@@ -68,58 +53,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -x "$BEFORE" ] && [ -x "$AFTER" ] || die "give --before and --after as paths of executable binaries"
-command -v stellar >/dev/null || die "stellar CLI not found on PATH"
-command -v node >/dev/null || die "node not found on PATH"
-
-# --- Testnet guard -----------------------------------------------------------
-[ -z "${STELLAR_NETWORK:-}" ] || [ "${STELLAR_NETWORK}" = "$NETWORK" ] || die "STELLAR_NETWORK is '${STELLAR_NETWORK}', not testnet"
-[ -z "${STELLAR_NETWORK_PASSPHRASE:-}" ] || [ "${STELLAR_NETWORK_PASSPHRASE}" = "$TESTNET_PASSPHRASE" ] || die "STELLAR_NETWORK_PASSPHRASE is not the testnet passphrase"
-case "${STELLAR_RPC_URL:-}" in ""|*testnet*) ;; *) die "STELLAR_RPC_URL does not look like a testnet endpoint" ;; esac
+testnet_guard
 
 mkdir -p "$OUT" || die "cannot create $OUT"
-
-addr() { stellar keys address "$1" 2>/dev/null; }
-for n in alice bob carol dave erin frank grace; do
-  [ -n "$(addr "$n")" ] || die "identity '$n' is missing (stellar keys generate $n --network testnet --fund)"
-done
-
-# --- Blind token helpers -----------------------------------------------------
-balance() { # <identity name> -> integer, or empty when it cannot be read
-  local out
-  out=$(stellar contract invoke --id "$BLIND_TOKEN" --source-account "$MINT_ADMIN" --network "$NETWORK" \
-        --quiet --send=no -- balance --account "$(addr "$1")" 2>/dev/null | tr -d '"') || return 1
-  case "$out" in ''|*[!0-9]*) return 1 ;; esac
-  echo "$out"
-}
-
-print_balances() { # <label>
-  local line="$1:" row n b
-  for row in "${BLIND_NEEDS[@]}"; do
-    n=${row%%|*}; b=$(balance "$n") || b="?"
-    line="$line $n=$b"
-  done
-  echo "$line"
-}
-
-topup_blind() { # <number of Blind runs still to do>
-  local runs=$1 row n base spend target have short
-  balance "$MINT_ADMIN" >/dev/null || die "cannot read the Blind token on testnet (is $BLIND_TOKEN there?)"
-  print_balances "Blind balances before top-up"
-  for row in "${BLIND_NEEDS[@]}"; do
-    IFS='|' read -r n base spend <<<"$row"
-    target=$(( base + spend * (runs - 1) ))
-    have=$(balance "$n") || die "cannot read the Blind balance of $n"
-    [ "$have" -ge "$target" ] && continue
-    short=$(( target - have ))
-    [ "$short" -le "$MAX_MINT" ] || die "$n would need a mint of $short, above the cap $MAX_MINT; mint by hand if intended"
-    echo "  minting $short to $n (had $have, target $target)"
-    stellar contract invoke --id "$BLIND_TOKEN" --source-account "$MINT_ADMIN" --network "$NETWORK" --quiet \
-      -- mint --to "$(addr "$n")" --amount "$short" >/dev/null 2>&1 || die "mint to $n failed (is $MINT_ADMIN the token admin?)"
-    have=$(balance "$n") || die "cannot re-read the Blind balance of $n"
-    [ "$have" -ge "$target" ] || die "after the mint $n holds $have, below the target $target"
-  done
-  print_balances "Blind balances after top-up "
-}
 
 # --- Run ---------------------------------------------------------------------
 summary() { # <json file> -> "P F I"

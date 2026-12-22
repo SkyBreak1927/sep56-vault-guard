@@ -1,6 +1,7 @@
 mod rpc;
 mod checks;
 mod command_log;
+mod compare;
 mod interface;
 mod labels;
 mod markdown;
@@ -112,6 +113,16 @@ struct Cli {
     /// checks; on Mainnet when preflight passed).
     #[arg(long)]
     summary_file: Option<std::path::PathBuf>,
+
+    /// Testnet only: simulate each deposit, mint, withdraw and redeem on the
+    /// target vault right before the real transaction and write both results to
+    /// --compare-file. Changes no result and no exit code.
+    #[arg(long, hide = true, requires = "compare_file")]
+    compare_simulation: bool,
+
+    /// The file --compare-simulation appends one JSON line per transaction to.
+    #[arg(long, hide = true, requires = "compare_simulation")]
+    compare_file: Option<std::path::PathBuf>,
 }
 
 /// Writes `--summary-file` when one was given. A write error is a warning: the
@@ -398,6 +409,11 @@ async fn main() {
     if !read_only && (cli.depositor.is_some() || cli.holder.is_some()) {
         usage_error("--depositor and --holder are for --read-only or --network mainnet only");
     }
+    // It needs the real transactions, so there is nothing to compare in a
+    // read-only mode, and on Mainnet no transaction exists at all.
+    if read_only && cli.compare_simulation {
+        usage_error("--compare-simulation is for a normal Testnet run only, not for --read-only or --network mainnet");
+    }
     // On Mainnet a malformed address is a preflight error (mainnet_address_refused).
     if !mainnet {
         for (flag, given) in [("--depositor", &cli.depositor), ("--holder", &cli.holder)] {
@@ -420,6 +436,12 @@ async fn main() {
             mode,
         );
         stop_at_preflight(&failure, &cli.output, vault);
+    }
+
+    if let Some(path) = &cli.compare_file
+        && let Err(e) = compare::open(path, vault)
+    {
+        usage_error(&format!("--compare-file {} could not be opened: {e}", path.display()));
     }
 
     if mainnet {

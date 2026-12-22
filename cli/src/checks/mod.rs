@@ -365,7 +365,8 @@ fn timed_out_stop(function: &str, account: &str) -> Stop {
 
 /// Calls a contract function like [`invoke_contract`]. A failure is diagnosed
 /// (see [`diagnose_invoke`]) and becomes a [`Stop`]; the success path is
-/// exactly `invoke_contract`, with no extra call.
+/// exactly `invoke_contract`, with no extra call unless `--compare-simulation`
+/// was given (see `compare.rs`).
 #[allow(dead_code)]
 pub(crate) async fn invoke_checked(
     contract_id: &str,
@@ -374,7 +375,29 @@ pub(crate) async fn invoke_checked(
     account: &str,
     na_if_missing: bool,
 ) -> Result<Value, Stop> {
-    call_checked(&Caller::Send(account), contract_id, function_name, args, na_if_missing).await
+    invoke_compared(crate::compare::active(), contract_id, function_name, args, account, na_if_missing).await
+}
+
+/// [`invoke_checked`] with the comparison given. The simulation is made right
+/// before the real call and only written down: the real result is returned
+/// as it is.
+pub(crate) async fn invoke_compared(
+    comparison: Option<&crate::compare::Comparison>,
+    contract_id: &str,
+    function_name: &str,
+    args: &[String],
+    account: &str,
+    na_if_missing: bool,
+) -> Result<Value, Stop> {
+    let simulated = match comparison {
+        Some(c) => c.simulate(contract_id, function_name, args, account).await,
+        None => None,
+    };
+    let result = call_checked(&Caller::Send(account), contract_id, function_name, args, na_if_missing).await;
+    if let (Some(c), Some(simulated)) = (comparison, simulated) {
+        c.record(simulated, result.as_ref().ok()).await;
+    }
+    result
 }
 
 /// [`invoke_checked`] for any [`Caller`]: sent or simulated. For

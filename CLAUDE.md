@@ -14,12 +14,22 @@ cargo test -p sep56-vault-guard              # unit tests + process tests in cli
 ./target/release/sep56-vault-guard --vault <CONTRACT_ID> --output text|json [--status-file <path>] [--command-log <path>]
 ```
 
-Mainnet (read-only, `--network mainnet`): nothing is signed or sent, and this version always stops after preflight with exit 2 (`mainnet_checks_not_available` when preflight passes). Flags, all refused (usage error, exit 2) without `--network mainnet`, and `--vault` must be given explicitly:
+Mainnet (read-only, `--network mainnet`): nothing is signed or sent. When preflight passes, the run reads the vault summary and then runs the checks in the read-only mode, with the normal exit codes (0/1/2/3):
+- `total_assets`, `convert_to_shares`, `convert_to_assets`: reads of the target.
+- `deposit`, `mint`, `withdraw`, `redeem`: simulated with `--send=no` (`runs_on: simulation`). Kept: the result equals `preview_*`, and `max_*` is not smaller. Dropped: the `total_assets`/`total_supply` changes.
+- The 4 security checks: NOT_APPLICABLE `security_checks_pending`; they do not run on Mainnet in this version.
+- `--depositor <G…>` (holds the underlying asset) and `--holder <G…>` (holds shares): the sources of the simulated calls. Optional; without them the two checks that need each are INCONCLUSIVE `missing_input`. A local identity's address → `mainnet_address_refused`.
+
+`--read-only` gives the same mode on Testnet: the target is only read and simulated, and the 4 security checks still run on a temporary copy. There `--depositor`/`--holder` default to the address of `alice`; without `--read-only` they are refused.
+
+Mainnet flags, all refused (usage error, exit 2) without `--network mainnet`, and `--vault` must be given explicitly:
 - `--rpc-url <URL>`, falling back to env `AEGIS_MAINNET_RPC_URL`; neither → `mainnet_rpc_missing`.
 - `--network-passphrase`: accepted only if it is the Mainnet passphrase.
 - `--source-address <G…>`: required; the public key simulations are made from. A local identity's address → `mainnet_address_refused`.
 
 `--summary-file <path>` (either network) writes the vault summary (`summary.rs`) as one JSON object, only when it was read: on Testnet after preflight and before the checks, on Mainnet only when preflight passed. The summary also opens the Markdown report (`## Vault summary`) and the text output; `--output json` is unchanged.
+
+`--compare-simulation --compare-file <path>` (hidden, normal Testnet run only; refused with exit 2 for `--read-only` and Mainnet): `compare.rs` simulates each `deposit`/`mint`/`withdraw`/`redeem` on the target right before the real transaction and appends one JSON line with both results. It changes no status, reason or exit code; without it no extra call is made. `scripts/sim-vs-real-testnet.sh` runs it on the 6 reference vaults.
 
 `--command-log <path>` (either network) appends every `stellar` command of the run as one JSON line (args with URLs redacted, gate verdict, env vars removed).
 
@@ -52,6 +62,7 @@ Server (`cd server`): `npm start`. For local dev with the web UI: `PORT=4000 ALL
 - `rpc.rs` — every chain interaction shells out to `stellar` through `run_stellar`, the only process spawn. It applies the read-only gate (`net::mainnet_policy`), removes the `STELLAR_*` env vars, writes the command log, and redacts URLs in stderr for non-Testnet commands. Each command is stopped after `AEGIS_COMMAND_TIMEOUT_SECS` (default 60) → INCONCLUSIVE `rpc_timeout`; a timed-out command is never run again. HTTP 429 text → `rpc_rate_limited`.
 - `net.rs` — network passphrases and flags, the gate (only reads and `--send=no` simulations may reach a non-Testnet network), the env scrub list, URL redaction.
 - `command_log.rs` — the `--command-log` JSON lines.
+- `compare.rs` — `--compare-simulation`, called from `invoke_checked` only.
 - `summary.rs` — the vault summary: 7 simulated reads (`--send=no`), integer amounts as `{raw, formatted}`, a field that cannot be read is `null` with a reason under `unavailable`. Never changes a result or an exit code.
 - `preflight.rs` — stellar version, the Testnet network check (`network_mismatch`; an RPC that cannot be reached, does not answer or answers 429 → `rpc_unavailable`, not `vault_not_a_contract`), identities, target-is-a-contract, the interface probe, balances → exit 2 on failure. `run_mainnet` is the separate read-only Mainnet preflight (RPC, passphrase, source address not a local identity, one `--send=no` simulation, contract and interface reads).
 - `interface.rs` — the interface probe. It reads the target's spec with `stellar contract info interface --output json`, a ledger read with no invoke. It then compares the 16 SEP-56 functions the conformance checks call by name, argument names and types, and return type. Missing or different → preflight `unsupported_interface`. An unreadable spec → a warning, and the run goes ahead as before. `query_asset`, `decimals` and the constructor, which only the security checks need, are not probed. Those checks still give NOT_APPLICABLE without them. Fixture specs live in `cli/testdata/interface/`.
@@ -59,7 +70,7 @@ Server (`cd server`): `npm start`. For local dev with the web UI: `PORT=4000 ALL
   - Rule (b-anchored): the types must be `address, address, i128, u32` and `address, address -> i128`, and the second argument must be named `spender`.
   - Any other shape, or an unreadable spec, makes that check NOT_APPLICABLE with `token_interface_mismatch`.
 - `labels.rs` — the report labels.
-  - `mode` (`testnet`; `mainnet_read_only` on a Mainnet preflight object), `spec` (`SEP-0056 v0.1.2 (Draft)`) and `runs_on` (`target` / `temporary_copy`) go on every JSON row. `mode` and `spec` also go on the preflight object.
+  - `mode` (`testnet`, `testnet_read_only`, `mainnet_read_only`), `spec` (`SEP-0056 v0.1.2 (Draft)`) and `runs_on` (`target` / `temporary_copy` / `simulation`) go on every JSON row. `mode` and `spec` also go on the preflight object.
   - `reason {code, message}` goes on every non-PASS row:
     - FAIL rows get `behavior_mismatch` (conformance), `security_finding` (security) or `interface_missing` (from `Stop::CommandFail`), with no `reason_code`.
     - INCONCLUSIVE and NOT_APPLICABLE rows get `reason.code` = `reason_code`.

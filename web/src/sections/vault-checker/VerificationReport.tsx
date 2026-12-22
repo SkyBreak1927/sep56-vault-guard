@@ -147,7 +147,7 @@ function RunBanner({ run }: { run: CheckRun }) {
       <div className="flex flex-col gap-space-xs text-body-md text-muted tabular-nums md:items-end md:text-right">
         <p>
           {duration} {run.phase === 'running' ? 'elapsed' : 'duration'} ·{' '}
-          Live Soroban testnet execution
+          {run.network === 'mainnet' ? 'Read-only on Mainnet, nothing sent' : 'Live Soroban testnet execution'}
         </p>
         {run.phase === 'done' && summaryLines(summary).slice(0, 2).map((line) => <p key={line}>{line}</p>)}
       </div>
@@ -338,7 +338,9 @@ export function VerificationReport({ run }: { run: CheckRun }) {
         <div className="flex flex-col gap-space-sm">
           <h3 className="text-headline-xl-mobile text-fg md:text-headline-xl">Verification report</h3>
           <div className="flex flex-wrap items-center gap-x-space-md gap-y-space-sm">
-            <span className="inline-flex h-7 items-center rounded border border-line bg-surface px-3 text-label-md text-fg">Testnet</span>
+            <span className="inline-flex h-7 items-center rounded border border-line bg-surface px-3 text-label-md text-fg">
+              {run.network === 'mainnet' ? 'Mainnet · Read-only' : 'Testnet'}
+            </span>
             {when && (
               <span className="text-body-md text-muted md:border-l md:border-line md:pl-space-md">
                 {done ? 'Completed' : 'Started'} {when}

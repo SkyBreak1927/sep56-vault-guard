@@ -67,6 +67,25 @@ describe('useCheckRun', () => {
     expect(getJobMock).not.toHaveBeenCalled()
   })
 
+  it('passes the options of a Mainnet run on and remembers the network', async () => {
+    getJobMock.mockReturnValue(new Promise(() => {}))
+    const { result, start } = renderRun()
+    await start()
+    expect(result.current.run.network).toBe('testnet')
+
+    const options = { network: 'mainnet', holder: 'GHOLDER' } as const
+    await act(async () => void result.current.start(VAULT, options))
+    expect(startCheckMock).toHaveBeenLastCalledWith(VAULT, options)
+    expect(result.current.run).toMatchObject({ phase: 'running', network: 'mainnet' })
+  })
+
+  it('keeps the kind of a run the backend refused to start', async () => {
+    startCheckMock.mockRejectedValue(Object.assign(new Error('Not set up.'), { kind: 'mainnet_unavailable' }))
+    const { result } = renderRun()
+    await act(async () => void result.current.start(VAULT, { network: 'mainnet' }))
+    expect(result.current.run).toMatchObject({ phase: 'error', message: 'Not set up.', error: { kind: 'mainnet_unavailable', retryable: false } })
+  })
+
   it('applies snapshots while processing, then completes', async () => {
     getJobMock
       .mockResolvedValueOnce({ status: 'processing', queued: true, position: 2 })

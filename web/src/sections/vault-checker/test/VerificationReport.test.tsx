@@ -106,3 +106,42 @@ describe('a run that ended without results', () => {
     }
   })
 })
+
+describe('the network of a run', () => {
+  it('is Testnet unless the run says otherwise', () => {
+    render(<VerificationReport run={makeRun()} />)
+    expect(screen.getByText('Testnet')).toBeTruthy()
+    expect(screen.getByText(/Live Soroban testnet execution/)).toBeTruthy()
+  })
+
+  it('shows a read-only badge for Mainnet, and why the security checks were not run', () => {
+    const reason = { code: 'skipped_by_user', message: 'left out' }
+    const checks = Object.fromEntries(
+      CHECK_DEFS.map((d) => [
+        d.id,
+        d.group === 'security'
+          ? { status: 'not_applicable' as const, detail: '--skip-security-copy was given', settledAt: T0, group: d.group, reason }
+          : { status: 'pass' as const, detail: null, settledAt: T0, group: d.group },
+      ]),
+    )
+    render(<VerificationReport run={makeRun({ network: 'mainnet', checks })} />)
+    expect(screen.getByText('Mainnet · Read-only')).toBeTruthy()
+    expect(screen.getByText(/Read-only on Mainnet, nothing sent/)).toBeTruthy()
+    expect(screen.queryByText(/testnet execution/)).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('All applicable checks passed')
+    // The first listed check is a security check, so its explanation is open.
+    expect(screen.getByText('Not run from this page.')).toBeTruthy()
+    expect(screen.getByText(/The CLI can run them on a temporary Testnet copy/)).toBeTruthy()
+  })
+
+  it('says that Mainnet is not available, without calling it a failure', () => {
+    render(<VerificationReport run={{ ...failed('mainnet_unavailable'), network: 'mainnet' }} />)
+    expect(screen.getByRole('status').textContent).toBe('Mainnet checks are not available')
+    expect(screen.getByText(/says nothing about the vault/)).toBeTruthy()
+  })
+
+  it('names the network of an unsupported address', () => {
+    render(<VerificationReport run={{ ...failed('vault_not_supported'), network: 'mainnet' }} />)
+    expect(screen.getByText(/need a SEP-56 vault on Mainnet/)).toBeTruthy()
+  })
+})

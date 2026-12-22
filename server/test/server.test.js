@@ -26,6 +26,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-server-test-'));
 process.env.CLI_BINARY_PATH = writeWrapper(TMP);
 process.env.CHECK_TIMEOUT_MS = '3000';
 const { app } = require('../index.js');
+const { containsSecret, encodeAddress, isAddress } = require('../input.js');
 
 let server;
 let base;
@@ -39,9 +40,13 @@ after(() => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-// A well-formed contract address that tells the fake CLI what to do.
+// A contract address with a correct checksum that tells the fake CLI what to do.
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function vaultFor(scenario) {
-  return `C${scenario}`.padEnd(56, 'A');
+  const text = `CA${scenario}`.padEnd(56, 'A');
+  const bits = [...text].map((c) => BASE32.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const bytes = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  return encodeAddress('C', bytes.subarray(1, 33));
 }
 
 // Each request comes from its own client address, so the per-IP limits of one
@@ -50,6 +55,15 @@ let nextIp = 1;
 function newIp() {
   nextIp += 1;
   return `198.51.100.${nextIp}`;
+}
+
+async function post(body, ip = newIp()) {
+  const res = await fetch(`${base}/api/check`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  return { res, body: await res.json() };
 }
 
 async function start(scenario, ip = newIp()) {
@@ -251,4 +265,169 @@ test('a CLI that cannot be started is 500 checker_unavailable', async () => {
   } finally {
     child.kill();
   }
+});
+
+// --- Network, addresses and refused input ------------------------------------
+
+const RPC_URL = 'https://rpc.example.test/v1/PROVIDERKEY';
+const ACCOUNT = encodeAddress('G', Buffer.alloc(32, 7));
+const HOLDER = encodeAddress('G', Buffer.alloc(32, 9));
+// Shaped like secrets, made of one repeated letter or word: no real key.
+const FAKE_SECRET = `S${'A'.repeat(55)}`;
+const FAKE_PHRASE = Array(12).fill('example').join(' ');
+
+/** Runs `fn` with AEGIS_MAINNET_RPC_URL set to `url` (undefined: unset). */
+async function withRpc(url, fn) {
+  const old = process.env.AEGIS_MAINNET_RPC_URL;
+  if (url) process.env.AEGIS_MAINNET_RPC_URL = url;
+  else delete process.env.AEGIS_MAINNET_RPC_URL;
+  try {
+    return await fn();
+  } finally {
+    if (old === undefined) delete process.env.AEGIS_MAINNET_RPC_URL;
+    else process.env.AEGIS_MAINNET_RPC_URL = old;
+  }
+}
+
+/** Everything `fn` writes to the console. */
+async function logsOf(fn) {
+  const lines = [];
+  const real = { log: console.log, error: console.error };
+  console.log = console.error = (...parts) => lines.push(parts.join(' '));
+  try {
+    await fn();
+  } finally {
+    Object.assign(console, real);
+  }
+  return lines.join('\n');
+}
+
+async function argsOf(request) {
+  const { res, body } = await post({ vault: vaultFor('ARGS'), ...request });
+  assert.equal(res.status, 202, JSON.stringify(body));
+  const done = await waitFor(body.jobId);
+  return { reply: body, args: JSON.parse(done.body.result[0].detail) };
+}
+
+test('without a network, and with "testnet", the CLI gets no Mainnet flag', async () => {
+  await withRpc(RPC_URL, async () => {
+    for (const request of [{}, { network: 'testnet' }]) {
+      const { reply, args } = await argsOf(request);
+      assert.equal(reply.network, 'testnet');
+      assert.deepEqual(args.filter((a) => a.startsWith('--')), ['--vault', '--output', '--status-file', '--summary-file']);
+    }
+  });
+});
+
+test('a Mainnet run gets the RPC, a throwaway public key, and always --skip-security-copy', async () => {
+  await withRpc(RPC_URL, async () => {
+    const sources = new Set();
+    for (const request of [{}, { depositor: ACCOUNT }, { holder: HOLDER }, { depositor: ACCOUNT, holder: HOLDER, skip_security_copy: false }]) {
+      const { reply, args } = await argsOf({ network: 'mainnet', ...request });
+      const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+      assert.equal(reply.network, 'mainnet');
+      assert.equal(value('--network'), 'mainnet');
+      assert.equal(value('--rpc-url'), RPC_URL);
+      assert.ok(args.includes('--skip-security-copy'));
+      assert.ok(isAddress('G', value('--source-address')));
+      sources.add(value('--source-address'));
+      assert.equal(value('--depositor'), request.depositor);
+      assert.equal(value('--holder'), request.holder);
+    }
+    assert.equal(sources.size, 4);
+  });
+});
+
+test('Mainnet without AEGIS_MAINNET_RPC_URL is 503 mainnet_unavailable and starts no job', async () => {
+  await withRpc(undefined, async () => {
+    const { res, body } = await post({ vault: vaultFor('ARGS'), network: 'mainnet' });
+    assert.equal(res.status, 503);
+    assert.equal(body.error_kind, 'mainnet_unavailable');
+    assert.equal(body.retryable, false);
+    assert.equal(body.jobId, undefined);
+  });
+});
+
+test('the Mainnet RPC URL is in no log line and in no answer', async () => {
+  await withRpc(RPC_URL, async () => {
+    let answer;
+    const logs = await logsOf(async () => {
+      const { body } = await post({ vault: vaultFor('STDERRARGS'), network: 'mainnet' });
+      answer = await waitFor(body.jobId);
+    });
+    assert.equal(answer.body.error, 'could not reach [Mainnet RPC] now');
+    assert.match(logs, /network=mainnet/);
+    assert.doesNotMatch(logs, /PROVIDERKEY/);
+  });
+});
+
+test('a secret key or recovery phrase is refused in any field, and is not logged or repeated', async () => {
+  const vault = vaultFor('ARGS');
+  const requests = [
+    { vault: FAKE_SECRET },
+    { vault: ` ${FAKE_SECRET.toLowerCase()}\n` },
+    { vault: FAKE_PHRASE },
+    { vault, network: 'mainnet', depositor: FAKE_SECRET },
+    { vault, network: 'mainnet', holder: FAKE_PHRASE },
+    { vault, network: FAKE_SECRET },
+    { vault, note: { inner: [`key: ${FAKE_SECRET}`] } },
+  ];
+  for (const request of requests) {
+    let answer;
+    const logs = await logsOf(async () => {
+      answer = await post(request);
+    });
+    assert.equal(answer.res.status, 400);
+    assert.match(answer.body.error, /^Never paste a secret key/);
+    assert.equal(answer.body.jobId, undefined);
+    assert.equal(logs, '');
+    assert.doesNotMatch(JSON.stringify(answer.body), /SAAAA|example example/i);
+  }
+});
+
+test('a body that is not JSON is 400 and its text is not logged or repeated', async () => {
+  let answer;
+  const logs = await logsOf(async () => {
+    answer = await post(FAKE_SECRET);
+  });
+  assert.equal(answer.res.status, 400);
+  assert.equal(logs, '');
+  assert.doesNotMatch(JSON.stringify(answer.body), /SAAA/);
+});
+
+test('addresses are checked with their checksum and kind', async () => {
+  const good = vaultFor('ARGS');
+  const typo = good.slice(0, 20) + (good[20] === 'B' ? 'D' : 'B') + good.slice(21);
+  for (const vault of [typo, ACCOUNT, good.toLowerCase(), `${good} `, '', undefined, 7]) {
+    const { res, body } = await post({ vault });
+    assert.equal(res.status, 400, String(vault));
+    assert.match(body.error, /Invalid "vault"/);
+  }
+  await withRpc(RPC_URL, async () => {
+    for (const name of ['depositor', 'holder']) {
+      for (const value of [good, `${ACCOUNT.slice(0, -1)}${ACCOUNT.endsWith('A') ? 'B' : 'A'}`, 'alice', 7]) {
+        const { res, body } = await post({ vault: good, network: 'mainnet', [name]: value });
+        assert.equal(res.status, 400, `${name} ${value}`);
+        assert.match(body.error, new RegExp(`Invalid "${name}"`));
+      }
+    }
+  });
+  // Deployed addresses, made by other tools.
+  assert.ok(isAddress('C', 'CAPH3KBZTQQCCP6QD5DRXFFFRAMTQVAGBTW5TLHEHLNJMXY7GKGIJBNQ'));
+  assert.ok(isAddress('G', 'GCGHPXBYJVLZVL3V4XTJFBSQO6WMHS76CZKVPXPBAF2S7T6CZT2F5INR'));
+});
+
+test('another network, or an account on Testnet, is 400', async () => {
+  const vault = vaultFor('ARGS');
+  for (const network of ['futurenet', 'MAINNET', null, 1]) {
+    const { res } = await post({ vault, network });
+    assert.equal(res.status, 400, String(network));
+  }
+  const { res, body } = await post({ vault, depositor: ACCOUNT });
+  assert.equal(res.status, 400);
+  assert.match(body.error, /"mainnet" only/);
+});
+
+test('ordinary text and public addresses are not taken for secrets', () => {
+  for (const text of [vaultFor('ARGS'), ACCOUNT, 'please check my vault', 'testnet']) assert.equal(containsSecret({ text }), false);
 });

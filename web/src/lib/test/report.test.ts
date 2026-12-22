@@ -187,6 +187,17 @@ describe('downloadReport', () => {
     expect(JSON.parse(await blob!.text())).toEqual(buildReport(run))
   })
 
+  it('says in the Markdown report that a Mainnet run was read-only', async () => {
+    const mainnet: CheckRun = { ...run, network: 'mainnet' }
+    expect(buildReport(mainnet).network).toBe('mainnet')
+    downloadReport(mainnet, 'md')
+
+    const md = await blob!.text()
+    expect(md).toContain('- Network: mainnet\n- Mode: Mainnet, read-only. Nothing is signed or sent, and the vault is not changed.')
+    expect(md).toContain('The four basic security risks were not checked in this run.')
+    expect(md).not.toContain('send real transactions')
+  })
+
   it('downloads the report as Markdown, grouped and with escaped details', async () => {
     downloadReport(run, 'md')
 

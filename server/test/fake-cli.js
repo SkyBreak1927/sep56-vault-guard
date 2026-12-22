@@ -3,7 +3,7 @@
 // the real CLI does at the edges the server sees: it answers --version, writes
 // the --status-file snapshot, prints --output json and exits with the CLI's
 // exit codes. What it prints is chosen by the vault address: the scenario name
-// follows the leading "C" (see `vaultFor` in server.test.js). Nothing here
+// follows the leading "CA" (see `vaultFor` in server.test.js). Nothing here
 // touches a network.
 const fs = require('fs');
 
@@ -83,13 +83,22 @@ function preflight(code, extra) {
   process.exit(2);
 }
 
-const scenario = vault.slice(1).replace(/A+$/, '');
+// The last characters hold the checksum.
+const scenario = vault.slice(2, 52).replace(/A+$/, '');
 writeStatus([]);
 
 switch (scenario) {
   case 'COMPLETE':
     writeSummary();
     finish(rows({ donation_attack: ['FAIL', null] }), 1);
+    break;
+  case 'ARGS':
+    // The arguments the server passed, as the detail of the first row.
+    finish(rows({}).map((row, i) => (i === 0 ? { ...row, detail: JSON.stringify(args) } : row)), 0);
+    break;
+  case 'STDERRARGS':
+    process.stderr.write(`could not reach ${value('--rpc-url')} now`);
+    process.exit(101);
     break;
   case 'NETINCONCLUSIVE':
     finish(rows({

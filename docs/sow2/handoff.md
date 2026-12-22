@@ -9,7 +9,7 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `c2875df` + PR `sow2/copy-funding` | Berisi PR #56–#83 dan PR `sow2/copy-funding`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `77108c9` + PR `sow2/web-mainnet` | Berisi PR #56–#84 dan PR `sow2/web-mainnet`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Tidak ada branch kerja lain yang terbuka selain yang memuat berkas ini. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -46,12 +46,15 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #81 | `2487227` | D1 PR 5 dari 8 (F1 + F2): constructor target dibaca dari spec; yang tidak cocok jadi INCONCLUSIVE `constructor_mismatch` tanpa deploy, dengan daftar argumennya. Fixture Extra Argument Vault. |
 | #82 | `fabe799` | D1 PR 6 dari 8 (F4): hash, `query_asset`, `decimals` target dibaca sekali untuk empat pemeriksaan keamanan, satu kali ulang bila jaringan gagal. |
 | #83 | `c2875df` | D1 PR 7 dari 8: empat pemeriksaan keamanan run Mainnet pada salinan Testnet dari WASM-nya; `copy_not_reproducible`, `testnet_not_ready`, `--skip-security-copy`. |
-| #84 | lihat `git log` | D1 (`sow2/copy-funding`): biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
+| #84 | `77108c9` | D1 (`sow2/copy-funding`): biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
+| `sow2/web-mainnet` | lihat `git log` | D3: opsi Mainnet di web dan server (`network`, `depositor`, `holder`), `mainnet_unavailable`, penolakan secret key, checksum alamat. CLI tidak berubah. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| Server 25 lulus; web 163 lulus; lint 0 error; build lolos; `cargo test` 267 lulus | CLI tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/web-mainnet` |
+| Uji e2e server lokal, CLI asli | Testnet Reference 10 PASS 1 FAIL; Mainnet `CDXELK3C…O4IF` 200 `vault_not_supported`; tanpa env 503 `mainnet_unavailable`; input mirip secret 400 | 23 Des 2026, branch `sow2/web-mainnet` |
 | `cargo test -p sep56-vault-guard` | 267 lulus (255 unit, 12 tes proses), 1 diabaikan (dijalankan manual); clippy hanya warning lama; web 127, server 16, lint 0 error | 23 Des 2026, branch `sow2/copy-funding` |
 | Regresi 9 fixture (JSON), before `3ca12b6` segar (`cli/` sama dengan `c2875df`) | lolos dengan catatan gangguan RPC Testnet: 6 identik di run pertama; `blind` dan `positive-control` identik di ulangan 1, `vault-b` di ulangan 3; tidak pernah PASS↔FAIL (tabel semua run di `changelog.md` 23 Des) | 23 Des 2026, branch `sow2/copy-funding` |
 | Kode baru 40 kB di-upload alat lewat `aegis-copy`, lalu empat pemeriksaan | 3 PASS, 1 FAIL (`donation_attack`); 7.702 XLM + 51 XLM | 22 Des 2026, branch `sow2/copy-funding` |
@@ -114,6 +117,12 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   (`GCGHPXBYJVLZVL3V4XTJFBSQO6WMHS76CZKVPXPBAF2S7T6CZT2F5INR`, 12.247 XLM pada 23
   Des) tepat sebelum run; `stellar keys fund` bisa mengisi ulang.
 - Biaya run bila kode salinan sudah diarsipkan Testnet (sekitar 7 hari).
+- Hasil Mainnet lengkap di web hanya terlihat dengan jawaban tiruan. Tautan
+  coverage matrix di web menunjuk ke `main`, jadi baru berfungsi setelah
+  `dev-sow2` masuk `main`. Halaman `/docs` web masih menulis "Testnet only".
+- Alamat Reference Vault Testnet yang dikirim dengan `network: mainnet` ditolak
+  CLI sebagai usage error, sehingga server menjawab `bad_output` (dibaca, belum
+  dijalankan).
 - Vault SEP-56 di Mainnet belum ditemukan (keputusan D10 masih terbuka).
 - 404 dari Horizon untuk akun acak adalah bukti lemah bahwa tidak ada
   transaksi. Akun yang ada di ledger akan menjadi bukti yang lebih kuat.
@@ -220,7 +229,7 @@ Testnet.
 | Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Selesai (#78); hasil di `sim-vs-real-testnet.md`. 24 transaksi, 24 `same` (TERBUKTI, 22 Des 2026). |
 | Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web menampilkan `error_kind`, `retryable` dan `preflight` sejak `sow2/web-summary`; `notice` belum. |
 | Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
-| Web UI: opsi Mainnet, pemberitahuan baca-saja | Ditunda setelah CLI (D11); belum ada desain. Ringkasan vault selesai untuk Testnet di `sow2/web-summary`. |
+| Web UI: opsi Mainnet, pemberitahuan baca-saja | Selesai di `sow2/web-mainnet`. Agar aktif di layanan, Pandebu perlu mengisi `AEGIS_MAINNET_RPC_URL` di Render; tanpa itu jawabannya `mainnet_unavailable`. Ringkasan vault selesai untuk Testnet di `sow2/web-summary`. |
 | Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README perlu tautan ke sana (BELUM, sengaja tidak diubah di PR itu). Nomor baris di catatan kaki berlaku untuk `3ca12b6` (PR 7). |
 | Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
 | SECURITY.md (PR 8 hanya menyebut README dan docs lain), video demo, Completion Report | Belum direncanakan. |

@@ -50,4 +50,4 @@ not exist yet. Nothing here is on `main` or in a release.
 | Demo video of a read-only Mainnet run | BELUM | Needs the demo vault |
 | Live web UI with the Mainnet option | BELUM | Needs `dev-sow2` on `main`, and `AEGIS_MAINNET_RPC_URL` on the backend |
 | Release with the new CLI | BELUM | No tag; draft text in [`release-notes-draft.md`](../release-notes-draft.md) |
-| Completion Report | BELUM | Not submitted; a draft is planned as `docs/sow2/completion-report-draft.md` |
+| Completion Report | BELUM | Not submitted. Draft: [`completion-report-draft.md`](../completion-report-draft.md) |

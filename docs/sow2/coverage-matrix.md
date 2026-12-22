@@ -52,8 +52,11 @@ When the copy cannot be made, rows 8 to 11 say why and the other seven still run
 | `testnet_not_ready` | INCONCLUSIVE | A local Testnet identity is missing or not funded, or the Testnet RPC cannot be used |
 | `skipped_by_user` | NOT_APPLICABLE | `--skip-security-copy` was given [^skip] |
 
-The first upload of a contract's code costs XLM for its storage: about 5,800
-Testnet XLM for 40 kB on 22 Dec 2026. The test account with the most XLM pays.
+The first upload of a contract's code pays rent for its storage: 7,702 Testnet
+XLM for 40 kB on 22 Dec 2026, and the price moves
+([`copy-upload-cost.md`](copy-upload-cost.md)). The optional identity
+`aegis-copy` pays when it holds enough, otherwise the test account with the most
+XLM.
 
 ## Accounts for the simulated checks
 

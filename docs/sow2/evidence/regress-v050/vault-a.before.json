@@ -1,0 +1,68 @@
+[
+  {
+    "name": "total_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "total_assets = 144000096"
+  },
+  {
+    "name": "deposit",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "deposited 5000000 stroops, minted 5000000000000 shares matching preview_deposit(), total_assets 144000096 -> 149000096; max_deposit=170141183460469231731687303715884105727, total_supply 144000096000000 -> 149000096000000"
+  },
+  {
+    "name": "mint",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "minted 3000000 shares, pulled 3 assets matching preview_mint(), total_assets 149000096 -> 149000099; max_mint=170141183460469231731687303715884105727, total_supply 149000096000000 -> 149000099000000"
+  },
+  {
+    "name": "withdraw",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "withdrew 2000000 stroops, burned 2000000000000 shares matching preview_withdraw(), total_assets 149000099 -> 147000099; max_withdraw=131000087, total_supply 149000099000000 -> 147000099000000"
+  },
+  {
+    "name": "redeem",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "redeemed 1000000 shares, received 1 assets matching preview_redeem(), total_assets 147000099 -> 147000098; max_redeem=129000087000000, total_supply 147000099000000 -> 147000098000000"
+  },
+  {
+    "name": "convert_to_shares",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_shares(4000000) = 4000000000000, round-trip convert_to_assets(4000000000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 147000098"
+  },
+  {
+    "name": "convert_to_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_assets(4000000) = 4, round-trip convert_to_shares(4) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 147000098"
+  },
+  {
+    "name": "donation_attack",
+    "category": "Security/Adversarial",
+    "status": "FAIL",
+    "detail": "VULNERABLE to donation/inflation attack — fresh vault CCGEDSJXAHJSYFAGE3P24FEDJKOX3LSWU3WAZ5A3ICEK7PW76WYA7JNJ (decimals_offset=6): attacker deposited 1 stroop(s) then donated 100000000 stroops directly (bypassing deposit()); victim then deposited 5000000 stroops and received 99999 shares (0% of the 5000000000000 expected from an undisturbed deposit at this vault's decimals_offset); attacker P&L: net loss of 49999977 stroops (spent 100000001, redeemed 50000024)"
+  },
+  {
+    "name": "overflow_protection",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "deposit(assets=i128::MAX) on fresh vault CDK5YVOS6IBCFAOAACGFBZD4XF5YWQBH2HSO2SUOISM6ZYASG3MXLJOM failed cleanly (rejected by the network, with no error text), and total_assets remained 0 — no silent-wrong-result observed. this vault's decimals_offset=6 means preview_deposit() computes assets * 10^6, which overflows i128 for assets=i128::MAX regardless of the underlying asset — so this IS the vault's own checked-arithmetic overflow protection (stellar-tokens' mul_div_with_rounding, which panics rather than truncating), confirmed before any asset transfer was even attempted."
+  },
+  {
+    "name": "rounding_direction",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "fresh vault CATOUNXAG72XKZD5EBHRHJU33FKVIUMT6D6ZF5B3K6LHIJYMFPPHIJOS at fractional ratio (seed 1000 + donation 500): Test A — deposit(100) minted 66688874 shares matching preview_deposit() (floor, favors vault); Test B — mint(100 shares) pulled 1 assets matching preview_mint() (ceil) and strictly greater than the idealized convert_to_assets() (0) — rounding direction confirmed to always favor the vault over the user"
+  },
+  {
+    "name": "access_control_probing",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "fresh vault CC6O6WEOCW62FEFRRIZMHLTKKY367FPOOZLV53LJ4GYMPSRBE4T2QHBO (decimals_offset=6): unauthorized withdraw (no approval) correctly rejected; after owner approved operator for 1000000000000 shares, operator withdrew 500000000000 shares (allowance 1000000000000 -> 500000000000, decremented exactly); operator's over-allowance withdraw attempt of 1500000 assets (requiring more shares than the remaining 500000000000-share allowance) correctly rejected with allowance left untouched at 500000000000"
+  }
+]

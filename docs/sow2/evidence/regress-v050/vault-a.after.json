@@ -1,0 +1,105 @@
+[
+  {
+    "name": "total_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "total_assets = 147000098",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "deposit",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "deposited 5000000 units of the underlying asset, minted 5000000000000 shares matching preview_deposit(), total_assets 147000098 -> 152000098; max_deposit=170141183460469231731687303715884105727, total_supply 147000098000000 -> 152000098000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "mint",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "minted 3000000 shares, pulled 3 assets matching preview_mint(), total_assets 152000098 -> 152000101; max_mint=170141183460469231731687303715884105727, total_supply 152000098000000 -> 152000101000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "withdraw",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "withdrew 2000000 units of the underlying asset, burned 2000000000000 shares matching preview_withdraw(), total_assets 152000101 -> 150000101; max_withdraw=134000089, total_supply 152000101000000 -> 150000101000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "redeem",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "redeemed 1000000 shares, received 1 assets matching preview_redeem(), total_assets 150000101 -> 150000100; max_redeem=132000089000000, total_supply 150000101000000 -> 150000100000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "convert_to_shares",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_shares(4000000) = 4000000000000, round-trip convert_to_assets(4000000000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 150000100",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "convert_to_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_assets(4000000) = 4, round-trip convert_to_shares(4) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 150000100",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "donation_attack",
+    "category": "Security/Adversarial",
+    "status": "FAIL",
+    "detail": "Finding in the donation scenario — fresh vault CAKY6N6JWAX2YACYS7BZVZ5VXDEG3BFTDKLFQ75S6PDZ6F5WBRILMRCH (decimals_offset=6): attacker deposited 1 stroop(s) then donated 100000000 stroops directly (bypassing deposit()); victim then deposited 5000000 stroops and received 99999 shares (0% of the 5000000000000 expected from an undisturbed deposit at this vault's decimals_offset); attacker P&L: net loss of 49999977 stroops (spent 100000001, redeemed 50000024)",
+    "reason": {
+      "code": "security_finding",
+      "message": "This check ran a scenario on a temporary copy of the vault and flagged the result. This applies to that scenario only, not to the vault as a whole. See detail."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "overflow_protection",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "deposit(assets=i128::MAX) on fresh vault CCOKM6C6DZJ76U7D4VSBIIKIMBNYQF6YRLE5SJQ6KEKPJERI3CSPQ3UU failed cleanly (rejected by the network, with no error text), and total_assets remained 0 — no wrong result observed. this vault's decimals_offset=6 means preview_deposit() computes assets * 10^6, which overflows i128 for assets=i128::MAX regardless of the underlying asset — so this IS the vault's own checked-arithmetic overflow protection (stellar-tokens' mul_div_with_rounding, which panics rather than truncating), confirmed before any asset transfer was even attempted.",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "rounding_direction",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "fresh vault CCDOPQHINNGMNALZE4RR4OVDJAMRKGTJQJXNBVEAM4MJ5HL7OCMU4HY6 at fractional ratio (seed 1000 + donation 500): Test A — deposit(100) minted 66688874 shares matching preview_deposit() (floor, favors vault); Test B — mint(100 shares) pulled 1 assets matching preview_mint() (ceil) and strictly greater than the idealized convert_to_assets() (0) — at this ratio, rounding favored the vault in both directions tested",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "access_control_probing",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "fresh vault CCH3EE7NGZNL6WMMZKO4B6YZXYWZC5VKTWOXYAFVH2IWDXLGAXDDS5JZ (decimals_offset=6): unauthorized withdraw (no approval) correctly rejected; after owner approved operator for 1000000000000 shares, operator withdrew 500000000000 shares (allowance 1000000000000 -> 500000000000, decremented exactly); operator's over-allowance withdraw attempt of 1500000 assets (requiring more shares than the remaining 500000000000-share allowance) correctly rejected with allowance left untouched at 500000000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  }
+]

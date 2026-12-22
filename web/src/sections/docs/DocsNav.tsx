@@ -64,11 +64,11 @@ export function DocsNav({ nav, onNavigate }: { nav: DocsNavGroup[]; onNavigate?:
 }
 
 /** Small line at the foot of the sidebar. */
-export function TestnetOnly() {
+export function DocsNetworks() {
   return (
     <p className="flex items-center gap-space-sm px-space-sm font-mono text-code-sm text-muted">
       <span className="size-1.5 flex-none rounded-full bg-pending" aria-hidden="true" />
-      Stellar Testnet only
+      Testnet · Mainnet read-only
     </p>
   )
 }

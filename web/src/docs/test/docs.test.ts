@@ -76,6 +76,18 @@ describe('docs content', () => {
     }
   })
 
+  it('does not say that Testnet is the only network', () => {
+    for (const page of allDocsPages()) {
+      for (const line of pageText(page)) expect(line, page.slug).not.toMatch(/testnet only|fixed to testnet|(no|another) (option|flag) (for|to).*another network/i)
+    }
+  })
+
+  it('says what a Mainnet run does and that a Testnet run changes the vault', () => {
+    const page = pageText(getDocsPage('getting-started')!).join('\n')
+    expect(page).toContain('On Mainnet no transaction is signed or sent, and no secret key is needed.')
+    expect(page).toContain("On Testnet, the 7 conformance checks change the target vault's state.")
+  })
+
   it('leaves no unbalanced inline code marks', () => {
     for (const page of allDocsPages()) {
       const blocks = page.sections.flatMap((section) => section.blocks).filter((block) => block.type !== 'code')

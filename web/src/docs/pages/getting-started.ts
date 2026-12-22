@@ -3,9 +3,9 @@ import type { DocsPage } from '../types'
 
 export const gettingStarted: DocsPage = {
   slug: 'getting-started',
-  tag: 'Stellar Testnet',
+  tag: 'Overview',
   title: 'Getting Started',
-  lead: 'Aegis Vault checks 7 core SEP-56 functions and four basic security risks of a Soroban tokenized vault, on Stellar Testnet. It is a command-line tool written in Rust. The web checker on aegisvault.site runs the same tool on a hosted backend.',
+  lead: 'Aegis Vault checks 7 core SEP-56 functions and four basic security risks of a Soroban tokenized vault, on Stellar Testnet or, read-only, on Mainnet. It is a command-line tool written in Rust. The web checker on aegisvault.site runs the same tool on a hosted backend.',
   sections: [
     {
       id: 'what-a-run-does',
@@ -17,12 +17,31 @@ export const gettingStarted: DocsPage = {
           '4 security checks: `donation_attack`, `overflow_protection`, `rounding_direction`, `access_control_probing`.',
         ),
         verified(
-          "The 7 conformance checks change the target vault's state. They call `deposit`, `mint`, `withdraw` and `redeem` on the vault you pass to `--vault`, using Testnet funds from your own test accounts. Running the checker against a vault is not a read-only operation.",
+          "On Testnet, the 7 conformance checks change the target vault's state. They call `deposit`, `mint`, `withdraw` and `redeem` on the vault you pass to `--vault`, using Testnet funds from your own test accounts. A normal Testnet run is not a read-only operation.",
         ),
         verified(
           "The 4 security checks never touch the target vault's state. Each one reads the target's Wasm hash, underlying asset and `decimals_offset`, deploys a throwaway copy with that configuration, and runs its scenario against the copy.",
         ),
-        text('The network is fixed to Testnet. There is no option to point the checker at another network.'),
+        text('Testnet is the default network. On Mainnet the checker only reads and simulates; see the next section.'),
+      ],
+    },
+    {
+      id: 'mainnet-read-only',
+      title: 'Mainnet read-only mode',
+      blocks: [
+        text(
+          'On Mainnet no transaction is signed or sent, and no secret key is needed. There is no option that changes this. Never paste a secret key: the checker only takes public addresses.',
+        ),
+        list(
+          '`total_assets`, `convert_to_shares` and `convert_to_assets` are read from the vault.',
+          '`deposit`, `mint`, `withdraw` and `redeem` are simulated with `--send=no`, and each result is compared with the matching `preview_*` function. The vault does not change.',
+          'Two public addresses are optional: a depositor that holds the underlying asset (for `deposit` and `mint`) and a holder that holds shares of the vault (for `withdraw` and `redeem`). Without them, the checks that need them end as `INCONCLUSIVE`.',
+          "The 4 security checks are not run from the web app on Mainnet; they are shown as `NOT_APPLICABLE`. The CLI can run them on a temporary Testnet copy of the vault's code.",
+        ),
+        text(
+          'A simulation has limits. It does not check signatures, and it does not show how `total_assets` and `total_supply` change, because nothing is written.',
+        ),
+        unverified('No finished run on a Mainnet SEP-56 vault exists yet, because the project knows of none.'),
       ],
     },
     {
@@ -129,7 +148,7 @@ cargo build --release -p sep56-vault-guard`,
           "A run usually takes about a minute, because every check is a chain of Testnet round trips. It prints 11 result lines and one summary line. Without `--vault`, it checks the project's own reference vault.",
         ),
         verified(
-          "Because the conformance checks change the vault's state, only run the checker against vaults you deployed yourself or the project's test vaults.",
+          "Because the conformance checks change the vault's state, only make a normal Testnet run against vaults you deployed yourself or the project's test vaults.",
         ),
       ],
     },

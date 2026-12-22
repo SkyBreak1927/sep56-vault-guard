@@ -29,7 +29,8 @@ export type DocsBlock =
   | { type: 'params'; label?: string; rows: DocsParam[] }
   /** One labelled statement (WHAT IT ASSERTS, PASS WHEN, …); adjacent fields render as one list. */
   | { type: 'fields'; label: string; text: string }
-  | { type: 'table'; label?: string; head: string[]; rows: string[][] }
+  /** `stack`: below md each row becomes a labelled group instead of a table that scrolls sideways. */
+  | { type: 'table'; label?: string; head: string[]; rows: string[][]; stack?: boolean }
   | { type: 'list'; items: string[] }
   | { type: 'note'; text: string; kind?: 'verified' | 'unverified' }
 

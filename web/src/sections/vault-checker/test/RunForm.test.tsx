@@ -45,12 +45,12 @@ describe('Testnet, the default', () => {
 })
 
 describe('Mainnet', () => {
-  it('says that the run is read-only, links the coverage matrix, and asks for no consent', () => {
+  it('says that the run is read-only, links the coverage table, and asks for no consent', () => {
     chooseMainnet()
     const notice = screen.getByRole('group', { name: 'Mainnet runs are read-only' })
     expect(notice.textContent).toMatch(/No transaction is signed or sent, no private key is needed, and your vault is not touched/)
     expect(notice.textContent).toMatch(/four security checks are not run from this page\. The CLI can run them/)
-    expect(notice.querySelector('a')!.getAttribute('href')).toMatch(/docs\/sow2\/coverage-matrix\.md$/)
+    expect(notice.querySelector('a')!.getAttribute('href')).toBe('/docs/coverage')
     expect(screen.queryByRole('checkbox')).toBeNull()
     expect(screen.queryByText(/make real deposit, mint/)).toBeNull()
   })

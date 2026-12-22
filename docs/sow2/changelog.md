@@ -4,6 +4,20 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — Coverage page and empty report panel in the web app (Deliverable 3)
+
+Branch `sow2/web-coverage-polish`, base `dev-sow2` at `11753ce`. `cli/` and
+`server/` are unchanged, so no regression run.
+
+| Item | What was done | Status |
+|---|---|---|
+| `/docs/coverage` | New page "Coverage table" in the docs menu: the 11 checks with Testnet, Mainnet read-only and how each runs. On a phone each check is a labelled group instead of a table that scrolls sideways | TERBUKTI (a test compares the rows with `coverage-matrix.md`; browser) |
+| Link "See what each check covers in each mode" | Opens this page, no longer the file on GitHub | TERBUKTI (test; browser) |
+| "No report yet" panel | From 768 to 1439 px the two lists have a row of their own, so no check name wraps. Before, the columns were 82 to 208 px wide between 1024 and 1280 px. At 375 and 1440 px the panel is the same | TERBUKTI (measured at 5 widths) |
+
+`/impeccable critique` and `polish` in one context; the detector found nothing.
+Screenshots: `sep56-binaries/web-polish-20261223/` (outside the repo).
+
 ## 2026-12-23 — Mainnet in the web docs and INTEGRATE.md (Deliverable 3)
 
 Branch `sow2/docs-web-mainnet`, base `dev-sow2` at `2a12378`. Texts only; `cli/`

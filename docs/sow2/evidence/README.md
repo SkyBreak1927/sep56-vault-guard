@@ -18,7 +18,7 @@ not exist yet. Nothing here is on `main` or in a release.
 | Simulated and real results on the 6 reference vaults | ADA | [`sim-vs-real-testnet.md`](../sim-vs-real-testnet.md): 24 of 24 equal |
 | Simulated `deposit`, `mint`, `withdraw`, `redeem` | ADA on Testnet | `--read-only` on 9 fixtures, [`changelog.md`](../changelog.md), 21 Dec 2026. On a Mainnet vault: BELUM |
 | Security checks on a Testnet copy of the Mainnet Wasm | ADA in parts | [`copy-upload-cost.md`](../copy-upload-cost.md), [`changelog.md`](../changelog.md), 22 and 23 Dec 2026. The whole path from a Mainnet vault: BELUM |
-| Full read-only run on the Mainnet demo vault, with its summary | BELUM | Needs the demo vault. Steps: `demo-vault-mainnet-runbook.md` |
+| Full read-only run on the Mainnet demo vault, with its summary | BELUM | Needs the demo vault. Steps: [`demo-vault-mainnet-runbook.md`](../demo-vault-mainnet-runbook.md) |
 | Recording of that run, and the account history that shows no transaction | BELUM | As above |
 
 ## Deliverable 2: report clarity and check reliability

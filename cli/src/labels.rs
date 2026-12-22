@@ -136,9 +136,18 @@ pub fn reason_message(code: &str) -> &'static str {
             "The holder holds fewer vault shares than the simulated withdraw or redeem needs. \
              Pass --holder with an address that holds more. Not a finding about the vault."
         }
-        "security_checks_pending" => {
-            "On Mainnet, this check runs on a temporary Testnet copy of the vault's code in a \
-             later version; it was not run in this one. Not a finding about the vault."
+        "copy_not_reproducible" => {
+            "On Mainnet, this check runs on a Testnet copy of the vault's code, and no such copy \
+             could be made. It was not run. Not a finding about the vault. See detail."
+        }
+        "testnet_not_ready" => {
+            "On Mainnet, this check runs on a Testnet copy of the vault's code, and the Testnet \
+             accounts or the Testnet RPC were not ready. It was not run. Not a finding about the \
+             vault. See detail."
+        }
+        "skipped_by_user" => {
+            "This check was left out with --skip-security-copy. It was not run. Not a finding \
+             about the vault."
         }
         "token_interface_mismatch" => {
             "approve or allowance cannot be called by this check. It needs approve(address, \
@@ -219,6 +228,9 @@ mod tests {
             (CheckStatus::Inconclusive, "rpc_rate_limited"),
             (CheckStatus::Inconclusive, "unclassified_error"),
             (CheckStatus::Inconclusive, "constructor_mismatch"),
+            (CheckStatus::Inconclusive, "copy_not_reproducible"),
+            (CheckStatus::Inconclusive, "testnet_not_ready"),
+            (CheckStatus::NotApplicable, "skipped_by_user"),
             (CheckStatus::NotApplicable, "not_a_standard_vault"),
             (CheckStatus::NotApplicable, "token_interface_mismatch"),
         ] {

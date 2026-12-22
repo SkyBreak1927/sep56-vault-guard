@@ -215,15 +215,19 @@ fn invoke_args_on(
 
 /// The full argument list for `stellar contract info hash`.
 fn info_hash_args(contract_id: &str, quiet: bool) -> Vec<String> {
+    info_hash_args_on(&crate::net::testnet_flags(), contract_id, quiet)
+}
+
+/// [`info_hash_args`] on the network that `network` names.
+fn info_hash_args_on(network: &[String], contract_id: &str, quiet: bool) -> Vec<String> {
     let mut args = vec![
         "contract".to_string(),
         "info".to_string(),
         "hash".to_string(),
         "--contract-id".to_string(),
         contract_id.to_string(),
-        "--network".to_string(),
-        "testnet".to_string(),
     ];
+    args.extend(network.iter().cloned());
     if quiet {
         args.push("--quiet".to_string());
     }
@@ -323,6 +327,11 @@ pub async fn fetch_wasm_hash(contract_id: &str) -> Result<String, RpcError> {
     run_stellar(&info_hash_args(contract_id, true)).await
 }
 
+/// [`fetch_wasm_hash`] on the network that `network` names: a read.
+pub async fn fetch_wasm_hash_on(network: &[String], contract_id: &str) -> Result<String, RpcError> {
+    run_stellar(&info_hash_args_on(network, contract_id, true)).await
+}
+
 /// Fetches the current ledger sequence from Horizon testnet.
 ///
 /// Used to compute a `live_until_ledger` value for `approve()` calls that
@@ -384,7 +393,7 @@ pub(crate) mod testing {
         RECORDER.with(|r| r.borrow_mut().take().map(|rec| rec.calls).unwrap_or_default())
     }
 
-    pub(super) fn recording() -> bool {
+    pub(crate) fn recording() -> bool {
         RECORDER.with(|r| r.borrow().is_some())
     }
 
@@ -725,7 +734,12 @@ pub async fn diagnose_simulation(
 /// runs it without `--quiet`.
 #[allow(dead_code)]
 pub async fn diagnose_info_hash(contract_id: &str, err: &RpcError) -> Diagnosis {
-    diagnose_with(CommandKind::Info, err, || run_stellar_owned(info_hash_args(contract_id, false))).await
+    diagnose_info_hash_on(&crate::net::testnet_flags(), contract_id, err).await
+}
+
+/// [`diagnose_info_hash`] on the network that `network` names.
+pub async fn diagnose_info_hash_on(network: &[String], contract_id: &str, err: &RpcError) -> Diagnosis {
+    diagnose_with(CommandKind::Info, err, || run_stellar_owned(info_hash_args_on(network, contract_id, false))).await
 }
 
 /// Classifies a failed `stellar contract deploy` from the text it already has.

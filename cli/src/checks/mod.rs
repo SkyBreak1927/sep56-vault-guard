@@ -2,8 +2,8 @@ use serde_json::Value;
 
 use crate::interface::{Constructor, TokenArgNames, TokenArgs};
 use crate::rpc::{
-    deploy_contract, diagnose_deploy, diagnose_info_hash, diagnose_invoke, diagnose_simulation,
-    fetch_current_ledger_sequence, fetch_wasm_hash, invoke_contract, simulate_contract, Diagnosis,
+    deploy_contract, diagnose_deploy, diagnose_info_hash_on, diagnose_invoke, diagnose_simulation,
+    fetch_current_ledger_sequence, fetch_wasm_hash, fetch_wasm_hash_on, invoke_contract, simulate_contract, Diagnosis,
     ErrorClass, RetryNote, RpcError,
 };
 
@@ -226,8 +226,7 @@ enum Subject<'a> {
 #[allow(dead_code)]
 const RAW_ERROR_LIMIT: usize = 1500;
 
-#[allow(dead_code)]
-fn truncate_raw(raw: &str) -> String {
+pub(crate) fn truncate_raw(raw: &str) -> String {
     match raw.char_indices().nth(RAW_ERROR_LIMIT) {
         Some((end, _)) => format!("{} [truncated]", &raw[..end]),
         None => raw.to_string(),
@@ -520,9 +519,11 @@ async fn query_asset_of(vault: &str, caller: &Caller<'_>) -> Option<String> {
 }
 
 /// Deploys like [`deploy_contract`]. A failure is classified from the text it
-/// already has and is never repeated; it never stays a FAIL.
-#[allow(dead_code)]
+/// already has and is never repeated; it never stays a FAIL. For a copy of a
+/// Mainnet vault (`from_mainnet`) a failure that is not about the network means
+/// that the copy could not be made: `copy_not_reproducible`.
 pub(crate) async fn deploy_checked(
+    from_mainnet: bool,
     wasm_hash: &str,
     account: &str,
     constructor_args: &[String],
@@ -531,19 +532,24 @@ pub(crate) async fn deploy_checked(
         Ok(id) => Ok(id),
         Err(e) => {
             let diag = diagnose_deploy(&e).await;
-            Err(verdict(&Subject::Deploy, &diag)
-                .unwrap_or_else(|| Stop::command_fail(&e, &diag)))
+            let stop = verdict(&Subject::Deploy, &diag).unwrap_or_else(|| Stop::command_fail(&e, &diag));
+            Err(match stop {
+                Stop::Inconclusive { detail, raw, .. } if from_mainnet && !diag.class.is_network() => {
+                    Stop::Inconclusive { reason: crate::mainnet_copy::COPY_NOT_REPRODUCIBLE, detail, raw }
+                }
+                other => other,
+            })
         }
     }
 }
 
-/// Fetches the target's Wasm hash like [`fetch_wasm_hash`], diagnosing a failure.
-#[allow(dead_code)]
-async fn wasm_hash_checked(target_vault: &str) -> Result<String, Stop> {
-    match fetch_wasm_hash(target_vault).await {
+/// Fetches the target's Wasm hash on `network` (see [`fetch_wasm_hash_on`]),
+/// diagnosing a failure.
+async fn wasm_hash_checked(target_vault: &str, network: &[String]) -> Result<String, Stop> {
+    match fetch_wasm_hash_on(network, target_vault).await {
         Ok(hash) => Ok(hash),
         Err(e) => {
-            let diag = diagnose_info_hash(target_vault, &e).await;
+            let diag = diagnose_info_hash_on(network, target_vault, &e).await;
             Err(verdict(&Subject::WasmHash, &diag)
                 .unwrap_or_else(|| Stop::command_fail(&e, &diag)))
         }
@@ -1333,22 +1339,6 @@ async fn simulate_and_compare(contract_id: &str, caller: &Caller<'_>, plan: &Pla
     )
 }
 
-/// The 4 security checks on Mainnet in this version: NOT_APPLICABLE
-/// `security_checks_pending`. They will run on a Testnet copy of the Mainnet
-/// vault's code in a later version; nothing about the vault is said here.
-pub fn security_check_pending(name: &str) -> CheckResult {
-    CheckResult::not_applicable(
-        name.to_string(),
-        SECURITY_CHECKS_PENDING,
-        "on Mainnet this check runs on a temporary Testnet copy of the vault's code, which is \
-         planned for a later version; it was not run. Not a finding about the vault."
-            .to_string(),
-    )
-}
-
-/// `reason_code` of [`security_check_pending`].
-pub const SECURITY_CHECKS_PENDING: &str = "security_checks_pending";
-
 /// Calls `convert_to_shares(assets = 4_000_000)` (a read-only conversion,
 /// no vault shares are actually minted) and checks that:
 /// 1. Round-trip bound: `convert_to_assets(convert_to_shares(4_000_000))`
@@ -1587,7 +1577,7 @@ pub async fn check_donation_attack(
     const VICTIM_DEPOSIT: i128 = 5_000_000;
     const SHARE_TOLERANCE_PCT: i128 = 90;
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -1603,7 +1593,7 @@ pub async fn check_donation_attack(
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(&wasm_hash, attacker_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, attacker_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!(
@@ -1797,7 +1787,7 @@ pub async fn check_donation_attack(
 pub async fn check_overflow_protection(target: &TargetRead, deployer_account: &str) -> CheckResult {
     let name = "overflow_protection".to_string();
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -1813,7 +1803,7 @@ pub async fn check_overflow_protection(target: &TargetRead, deployer_account: &s
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(&wasm_hash, deployer_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, deployer_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!(
@@ -1963,7 +1953,7 @@ pub async fn check_rounding_direction(target: &TargetRead, deployer_account: &st
     const DEPOSIT_TEST_ASSETS: i128 = 100;
     const MINT_TEST_SHARES: i128 = 100;
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -1979,7 +1969,7 @@ pub async fn check_rounding_direction(target: &TargetRead, deployer_account: &st
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(&wasm_hash, deployer_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, deployer_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!("could not deploy a fresh vault instance for the rounding test: {e}"))
@@ -2206,7 +2196,7 @@ pub async fn check_access_control_probing(
     const EXCEEDING_ASSET_MULTIPLIER: i128 = 3;
     const LIVE_UNTIL_LEDGER_HORIZON: u32 = 500_000;
 
-    let CopySource { wasm_hash, underlying_asset, decimals_offset } = match target {
+    let CopySource { wasm_hash, underlying_asset, decimals_offset, from_mainnet, .. } = match target {
         Ok(source) => source.clone(),
         Err(stop) => return stop.clone().finish(name, |m| m.to_string()),
     };
@@ -2231,7 +2221,7 @@ pub async fn check_access_control_probing(
         decimals_offset.to_string(),
     ];
 
-    let vault_id = match deploy_checked(&wasm_hash, owner_account, &constructor_args).await {
+    let vault_id = match deploy_checked(from_mainnet, &wasm_hash, owner_account, &constructor_args).await {
         Ok(id) => id,
         Err(e) => {
             return e.finish(name, |e| format!(
@@ -2536,7 +2526,11 @@ async fn read_max_by(
 pub struct CopySource {
     pub wasm_hash: String,
     pub underlying_asset: String,
+    /// `decimals()` of the target's own underlying asset.
+    pub asset_decimals: u32,
     pub decimals_offset: u32,
+    /// The code came from a Mainnet vault (see `mainnet_copy.rs`).
+    pub from_mainnet: bool,
 }
 
 /// The target reads shared by the 4 security checks. An `Err` is why no copy
@@ -2558,11 +2552,28 @@ pub async fn read_target(
     simulate_target_reads: bool,
     constructor: &Constructor,
 ) -> TargetRead {
-    let first = resolve_target_vault(target_vault, caller_account, simulate_target_reads, constructor).await;
-    match first {
+    let testnet = crate::net::testnet_flags();
+    let caller = if simulate_target_reads {
+        Caller::Simulate { source: caller_account, network: &testnet }
+    } else {
+        Caller::Send(caller_account)
+    };
+    read_twice(target_vault, &caller, &testnet, constructor).await
+}
+
+/// [`read_target`] for a vault on Mainnet: the same reads as simulations with
+/// `--send=no` from the public key `source`. The constructor was compared
+/// before (`mainnet_copy::prepare`). The asset in the result is the Mainnet
+/// one; nothing can be deployed from it as it is.
+pub async fn read_mainnet_target(target_vault: &str, source: &str, network: &[String]) -> TargetRead {
+    read_twice(target_vault, &Caller::Simulate { source, network }, network, &Constructor::Unknown).await
+}
+
+async fn read_twice(target_vault: &str, caller: &Caller<'_>, network: &[String], constructor: &Constructor) -> TargetRead {
+    match resolve_target_vault(target_vault, caller, network, constructor).await {
         Err(stop) if is_transient(&stop) => {
             tokio::time::sleep(READ_RETRY_PAUSE).await;
-            resolve_target_vault(target_vault, caller_account, simulate_target_reads, constructor).await
+            resolve_target_vault(target_vault, caller, network, constructor).await
         }
         other => other,
     }
@@ -2597,30 +2608,24 @@ fn is_transient(stop: &Stop) -> bool {
 /// no Wasm of its own is `NotApplicable`; an unreachable network or an
 /// unclassified failure is `Inconclusive`; the other failures stay `Fail`.
 ///
-/// With `simulate_target_reads` (the read-only mode) the three reads are
-/// simulations with `--send=no`, so no `invoke` reaches the target without it.
+/// In a read-only mode `caller` simulates with `--send=no`, so no `invoke`
+/// reaches the target without it. `network` is the one the hash is read on.
 ///
 /// Last, `constructor` (from the preflight spec read) is compared with the
 /// arguments the checks can pass. A copy that could not be constructed is
 /// `Inconclusive` `constructor_mismatch` here, before anything is deployed.
 async fn resolve_target_vault(
     target_vault: &str,
-    caller_account: &str,
-    simulate_target_reads: bool,
+    caller: &Caller<'_>,
+    network: &[String],
     constructor: &Constructor,
 ) -> TargetRead {
-    let wasm_hash = wasm_hash_checked(target_vault).await?;
-    let testnet = crate::net::testnet_flags();
-    let caller = if simulate_target_reads {
-        Caller::Simulate { source: caller_account, network: &testnet }
-    } else {
-        Caller::Send(caller_account)
-    };
+    let wasm_hash = wasm_hash_checked(target_vault, network).await?;
 
     // `query_asset` is not part of SEP-56; a vault without it is a design this
     // check does not cover, not a vault that failed.
     let underlying_asset =
-        match call_checked(&caller, target_vault, "query_asset", &[], true).await {
+        match call_checked(caller, target_vault, "query_asset", &[], true).await {
             Ok(value) => match value.as_str() {
                 Some(s) => s.to_string(),
                 None => {
@@ -2637,7 +2642,7 @@ async fn resolve_target_vault(
         };
 
     let vault_decimals =
-        match call_checked(&caller, target_vault, "decimals", &[], false).await {
+        match call_checked(caller, target_vault, "decimals", &[], false).await {
             Ok(value) => parse_u32(&value).ok_or_else(|| {
                 Stop::Fail(format!(
                     "decimals() on {target_vault} returned an unexpected value: {value}"
@@ -2653,7 +2658,7 @@ async fn resolve_target_vault(
     // `decimals` on the underlying asset is a token function the tool calls, not
     // part of SEP-56; an asset without it is treated like a missing `query_asset`.
     let asset_decimals =
-        match call_checked(&caller, &underlying_asset, "decimals", &[], true).await {
+        match call_checked(caller, &underlying_asset, "decimals", &[], true).await {
             Ok(value) => parse_u32(&value).ok_or_else(|| {
                 Stop::Fail(format!(
                     "decimals() on underlying asset {underlying_asset} returned an unexpected \
@@ -2685,7 +2690,7 @@ async fn resolve_target_vault(
         return Err(constructor_stop(&why));
     }
 
-    Ok(CopySource { wasm_hash, underlying_asset, decimals_offset })
+    Ok(CopySource { wasm_hash, underlying_asset, asset_decimals, decimals_offset, from_mainnet: false })
 }
 
 /// `reason_code` when a temporary copy cannot be constructed with the

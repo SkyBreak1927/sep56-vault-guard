@@ -4,6 +4,48 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-22 — Security checks of a Mainnet run on a Testnet copy, PR 7 of 8 (Deliverable 1)
+
+Branch `sow2/mainnet-copy`, base `dev-sow2` at `fabe799`. Section 6 of
+`design-mainnet-readonly.md`; decisions 5 to 7 in its section 11, deviations in
+its section 12.
+
+| Item | What was done | Status |
+|---|---|---|
+| The copy | `mainnet_copy.rs`: constructor, hash, `query_asset` and `decimals` are read on Mainnet, `contract fetch` with a sha256 comparison, then upload and deploy on Testnet with Testnet XLM as the asset | TERBUKTI in unit tests with the recording runner. As one real run from a Mainnet SEP-56 vault: BELUM, none is known |
+| Upload and deploy go to Testnet only | Checked for 11 situations; the same commands pointed at Mainnet are refused before a process starts | TERBUKTI (unit tests) |
+| `copy_not_reproducible` | INCONCLUSIVE: other constructor, asset without 7 decimals, other bytes, failed upload or deploy | TERBUKTI (unit tests; failed upload also on Testnet) |
+| `testnet_not_ready` | INCONCLUSIVE on the four rows only; the other seven checks run | TERBUKTI (unit tests) |
+| `--skip-security-copy` | Mainnet only; NOT_APPLICABLE `skipped_by_user`, no call for the copy | TERBUKTI (unit and process tests) |
+| Report | `runs_on: temporary_copy`, the detail starts with "On a Testnet copy of the Mainnet code (hash …):", the `Scope:` line says the results apply to the copy | TERBUKTI (unit tests) |
+| `security_checks_pending` | Removed; it was never in a release | TERBUKTI |
+
+Real runs of 22 Dec 2026 (files in `sep56-binaries/mainnet-copy-20261222/`,
+outside the repo):
+
+| Run | Result |
+|---|---|
+| Mainnet run on `CDXELK3C…O4IF`, public RPC, a public key that is no local identity | `unsupported_interface`, exit 2; 15 commands, no upload or deploy. The copy step was not reached |
+| `contract fetch` of the same contract from Mainnet | sha256 `8b31ad8d…e334e`, the hash known before |
+| Upload of those bytes to Testnet, by hand with the same options | The same hash. It is not shown that this code was new to Testnet |
+| The four checks on a copy of the Blind Vault code (already on Testnet) | 3 PASS, 1 FAIL (`donation_attack`), as for the Blind Vault itself |
+| New code of 40 kB, uploaded by `grace` with 6,163 XLM | Refused: `TxInsufficientBalance`, fee limit 7,711.7 XLM. The tool gave `copy_not_reproducible` on all four rows. After this the account with the most XLM uploads, and the detail names the cost |
+| New code of 7.9 kB (the bytes above with a marker section), uploaded by that account | Uploaded for 1,420 XLM and deployed. The four rows are FAIL because this contract has no `deposit`; in a normal run the interface probe stops it before |
+
+All TERBUKTI. BELUM: an upload of new code of the size of a SEP-56 vault followed
+by the four checks. On the same day one 40 kB upload of the Extra Argument Vault
+cost 5,781 XLM, so two or three such uploads use up the test accounts; Friendbot
+does not refill an existing account. Uploads of code already on Testnet are cheap.
+
+Verification (22 Dec 2026):
+
+- `cargo test`: 261 passed (249 unit, 12 process), 17 new; 1 ignored, which sends
+  Testnet transactions and was run by hand. `clippy`: only the existing warning in
+  `markdown.rs`. Web 127 and server 16 passed, lint 0 errors. TERBUKTI.
+- JSON regression, 9 fixtures, before = `e1627c6` (the same `cli/` as
+  `fabe799`, fresh run), after = `3ca12b6`: identical, with the expected counts
+  and exit codes. TERBUKTI.
+
 ## 2026-12-22 — The target is read once for the security checks, PR 6 of 8 (Deliverable 1)
 
 Branch `sow2/security-preread`, base `dev-sow2` at `2487227`. F4 of

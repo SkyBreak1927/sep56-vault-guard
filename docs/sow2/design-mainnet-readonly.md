@@ -503,3 +503,12 @@ left as it is.
 | 6 | PR 7: the copy is always made in a Mainnet run; `--skip-security-copy` makes the four rows NOT_APPLICABLE `skipped_by_user`. |
 | 7 | No SEP-56 vault on Mainnet yet: the full Mainnet path is shown by unit tests and the recording runner, and a real run is marked BELUM. |
 
+## 12. Deviations recorded while building PR 7 (22 Dec 2026)
+
+| Design text or decision | What the code does | Why |
+|---|---|---|
+| Decision 5 names no reason code | `testnet_not_ready` | It is not a statement about the vault or its code |
+| 6: upload the Wasm | `--optimize=false` | Stellar CLI v28 changes the bytes by default; the copy must keep the hash |
+| 6: the uploading account is not named | The test account with the most XLM | New code of 40 kB cost about 5,800 Testnet XLM, with a fee limit of about 7,700; `grace` held 6,163 and the upload failed. **TERBUKTI** |
+| 6: a failed deploy of the copy | `copy_not_reproducible`, unless the network failed | The target itself was not reached by the deploy |
+

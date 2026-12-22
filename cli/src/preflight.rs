@@ -445,6 +445,9 @@ pub struct MainnetReady {
     pub context: crate::summary::ReadContext,
     /// Read after preflight, before any check.
     pub summary: crate::summary::VaultSummary,
+    /// From the same spec read as the interface check, for the security checks.
+    pub token_args: TokenArgs,
+    pub constructor: Constructor,
 }
 
 /// The Mainnet preflight: reads and one simulation, nothing signed or sent.
@@ -453,9 +456,9 @@ pub struct MainnetReady {
 pub async fn run_mainnet(vault: &str, settings: &MainnetSettings) -> MainnetOutcome {
     let mut warnings = Vec::new();
     let result = match mainnet_steps(vault, settings, &mut warnings).await {
-        Ok(context) => {
+        Ok((context, token_args, constructor)) => {
             let summary = crate::summary::read_summary(vault, &context).await;
-            Ok(MainnetReady { context, summary })
+            Ok(MainnetReady { context, summary, token_args, constructor })
         }
         Err(mut error) => {
             error.mode = labels::MODE_MAINNET_READ_ONLY;
@@ -470,7 +473,7 @@ async fn mainnet_steps(
     vault: &str,
     settings: &MainnetSettings,
     warnings: &mut Vec<String>,
-) -> Result<crate::summary::ReadContext, PreflightError> {
+) -> Result<(crate::summary::ReadContext, TokenArgs, Constructor), PreflightError> {
     // What was given, before any process is started.
     let Some(rpc_url) = settings.rpc_url.as_deref() else {
         return Err(PreflightError::new(
@@ -519,7 +522,8 @@ async fn mainnet_steps(
     check_simulation(&network, source).await?;
     contract_hash_read(vault, &network, "Mainnet").await?;
 
-    match interface::probe_on(vault, &network).await.assessment {
+    let probe = interface::probe_on(vault, &network).await;
+    match probe.assessment {
         Assessment::Complete => {}
         Assessment::Incomplete { missing, mismatched } => {
             return Err(PreflightError::unsupported_interface(vault, missing, mismatched));
@@ -528,7 +532,46 @@ async fn mainnet_steps(
             warnings.push(format!("the interface of {vault} could not be read ({reason})"));
         }
     }
-    Ok(crate::summary::ReadContext { network_name: "mainnet", mode: labels::MODE_MAINNET_READ_ONLY, network_flags: network, source: source.to_string() })
+    let context = crate::summary::ReadContext {
+        network_name: "mainnet",
+        mode: labels::MODE_MAINNET_READ_ONLY,
+        network_flags: network,
+        source: source.to_string(),
+    };
+    Ok((context, probe.token_args, probe.constructor))
+}
+
+/// The Testnet side of a Mainnet run, before a copy of the vault's code is put
+/// there: every identity exists, the endpoint behind `--network testnet`
+/// reports the Testnet passphrase (a local entry of that name could point
+/// anywhere), and every account exists on Testnet. `Err` is one or two
+/// sentences for the reader; it ends the 4 security checks only. `Ok` names the
+/// account with the most XLM (the first one when no balance could be read): code
+/// that is new to Testnet is expensive to upload.
+pub async fn testnet_ready(vault: &str, accounts: &[&str]) -> Result<String, String> {
+    let sentence = |e: PreflightError| {
+        let problem = e.problem.trim_end_matches(". No check was run.").trim_end_matches('.');
+        format!("{problem} (`{}`).", e.code)
+    };
+    check_identities(accounts).await.map_err(sentence)?;
+    check_network(&net::testnet_flags(), net::TESTNET_PASSPHRASE, "testnet", vault).await.map_err(|e| {
+        // The general sentence says the vault could not be looked up, which is
+        // not what Testnet is asked for here.
+        if e.code == RPC_UNAVAILABLE { "the Testnet RPC could not be used (`rpc_unavailable`).".to_string() } else { sentence(e) }
+    })?;
+    let Balances { unfunded, warnings, richest } = balances(accounts).await;
+    for warning in warnings {
+        eprintln!("[WARN] {warning}");
+    }
+    if unfunded.is_empty() {
+        Ok(richest.map_or_else(|| accounts[0].to_string(), |(name, _)| name))
+    } else {
+        Err(format!(
+            "these test accounts do not exist on Testnet yet: {}. Fund each with `stellar keys fund \
+             <name> --network testnet`.",
+            unfunded.join(", ")
+        ))
+    }
 }
 
 fn address_refused(why: &str) -> PreflightError {
@@ -653,27 +696,59 @@ fn rpc_unavailable_fix(network: &str) -> String {
 /// themselves will surface a network problem soon enough, and a warning about
 /// a balance we could not read would only add noise.
 async fn check_balances(accounts: &[&str]) -> Vec<String> {
+    balances(accounts).await.warnings
+}
+
+/// What Horizon says about the test accounts.
+struct Balances {
+    /// The accounts Horizon does not know.
+    unfunded: Vec<String>,
+    /// The warnings of [`check_balances`].
+    warnings: Vec<String>,
+    /// The account with the most XLM, and how much.
+    richest: Option<(String, f64)>,
+}
+
+async fn balances(accounts: &[&str]) -> Balances {
+    let mut unfunded = Vec::new();
     let mut warnings = Vec::new();
+    let mut richest: Option<(String, f64)> = None;
 
     for name in accounts {
         let args = vec!["keys".to_string(), "address".to_string(), (*name).to_string()];
         let Ok(address) = run_stellar(&args).await else { continue };
 
-        match native_balance(&address).await {
+        let found = native_balance(&address).await;
+        if let Ok(Some(balance)) = found
+            && richest.as_ref().is_none_or(|(_, most)| balance > *most)
+        {
+            richest = Some(((*name).to_string(), balance));
+        }
+        match found {
             Ok(Some(balance)) if balance < LOW_BALANCE_XLM => warnings.push(format!(
                 "{name} ({address}) holds {balance:.1} XLM, under the {LOW_BALANCE_XLM:.0} XLM \
                  a run is expected to need; top it up with Friendbot if a check runs out of funds"
             )),
-            Ok(None) => warnings.push(format!(
-                "{name} ({address}) does not exist on testnet yet; fund it with \
-                 `stellar keys fund {name} --network testnet`"
-            )),
+            Ok(None) => {
+                unfunded.push((*name).to_string());
+                warnings.push(format!(
+                    "{name} ({address}) does not exist on testnet yet; fund it with \
+                     `stellar keys fund {name} --network testnet`"
+                ));
+            }
             _ => {}
         }
     }
 
-    warnings
+    Balances { unfunded, warnings, richest }
 }
+
+/// The address [`native_balance`] reports as unknown under a recording runner.
+#[cfg(test)]
+pub const UNFUNDED_IN_TESTS: &str = "GUNFUNDED";
+/// The address with the largest balance under a recording runner.
+#[cfg(test)]
+pub const RICHEST_IN_TESTS: &str = "GRICHEST";
 
 /// Reads an account's native balance from Horizon. `Ok(None)` means Horizon
 /// knows nothing about the account, which for testnet means unfunded.
@@ -686,6 +761,17 @@ async fn native_balance(address: &str) -> Result<Option<f64>, String> {
     struct Balance {
         asset_type: String,
         balance: String,
+    }
+
+    // Under test with a recording runner there is no network: a funded account,
+    // except the address the tests use for an unfunded one.
+    #[cfg(test)]
+    if crate::rpc::testing::recording() {
+        return Ok(match address {
+            UNFUNDED_IN_TESTS => None,
+            RICHEST_IN_TESTS => Some(20_000.0),
+            _ => Some(10_000.0),
+        });
     }
 
     let url = format!("https://horizon-testnet.stellar.org/accounts/{address}");

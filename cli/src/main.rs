@@ -4,6 +4,7 @@ mod command_log;
 mod compare;
 mod interface;
 mod labels;
+mod mainnet_copy;
 mod markdown;
 mod net;
 mod preflight;
@@ -102,6 +103,11 @@ struct Cli {
     /// not belong to a local identity.
     #[arg(long)]
     source_address: Option<String>,
+
+    /// Mainnet only: do not make the Testnet copy of the vault's code. The 4
+    /// security checks are then NOT_APPLICABLE.
+    #[arg(long)]
+    skip_security_copy: bool,
 
     /// Optional file to append every `stellar` command of the run to, one JSON
     /// line each.
@@ -350,14 +356,16 @@ async fn read_only_conformance(vault: &str, plan: &ReadOnlyPlan, reporter: &Stat
     [total_assets, deposit, mint, withdraw, redeem, convert_to_shares, convert_to_assets]
 }
 
-/// The 4 security checks on Mainnet: not run in this version.
-async fn mainnet_security_pending(reporter: &StatusReporter) -> [CheckResult; 4] {
-    let mut out = Vec::with_capacity(4);
-    for id in ["donation_attack", "overflow_protection", "rounding_direction", "access_control_probing"] {
-        out.push(run_tracked(reporter, id, async { checks::security_check_pending(id) }).await);
-    }
-    out.try_into().unwrap_or_else(|_| unreachable!("four names, four results"))
-}
+/// The Testnet identities the 4 security checks of a Mainnet run use, the same
+/// as on Testnet.
+const COPY_ACCOUNTS: mainnet_copy::Accounts<'static> = mainnet_copy::Accounts {
+    attacker: DONATION_ATTACKER_ACCOUNT,
+    victim: VICTIM_ACCOUNT,
+    overflow: OVERFLOW_DEPLOYER_ACCOUNT,
+    rounding: ROUNDING_DEPLOYER_ACCOUNT,
+    owner: ACCESS_OWNER_ACCOUNT,
+    operator: ACCESS_OPERATOR_ACCOUNT,
+};
 
 /// Prints the results in the chosen format and ends the process with the exit
 /// code of [`exit_code`].
@@ -405,6 +413,9 @@ async fn main() {
 
     if !mainnet && (cli.rpc_url.is_some() || cli.network_passphrase.is_some() || cli.source_address.is_some()) {
         usage_error("--rpc-url, --network-passphrase and --source-address are for --network mainnet only");
+    }
+    if !mainnet && cli.skip_security_copy {
+        usage_error("--skip-security-copy is for --network mainnet only");
     }
     if !read_only && (cli.depositor.is_some() || cli.holder.is_some()) {
         usage_error("--depositor and --holder are for --read-only or --network mainnet only");
@@ -473,10 +484,14 @@ async fn main() {
         };
         let started_ms = now_ms();
         let reporter = StatusReporter::with_mode(cli.status_file.clone(), vault, mode).await;
-        // Nothing here deploys, sends or signs: every call is a read or a
-        // simulation that the gate in `run_stellar` lets through for Mainnet.
-        let conformance = read_only_conformance(vault, &plan, &reporter).await;
-        let security = mainnet_security_pending(&reporter).await;
+        // On Mainnet every call is a read or a simulation that the gate in
+        // `run_stellar` lets through. The security checks send transactions on
+        // Testnet only, to a copy of the vault's code (`mainnet_copy.rs`), so
+        // the two groups share no account and run at the same time.
+        let (conformance, security) = tokio::join!(
+            read_only_conformance(vault, &plan, &reporter),
+            mainnet_copy::security_checks(vault, &ready, &COPY_ACCOUNTS, cli.skip_security_copy, &reporter),
+        );
         let results: Vec<CheckResult> = conformance.into_iter().chain(security).collect();
         let info = markdown::RunInfo {
             vault,
@@ -805,8 +820,6 @@ mod tests {
         testing::install(fake_vault("100000000", "7"));
         let network = net::mainnet_flags("https://rpc.example.org");
         let results = conformance_in(&plan(network, Some(DEPOSITOR), Some(HOLDER)), labels::MODE_MAINNET_READ_ONLY).await;
-        let reporter = StatusReporter::with_mode(None, VAULT, labels::MODE_MAINNET_READ_ONLY).await;
-        let security = mainnet_security_pending(&reporter).await;
         let calls = testing::take_calls();
         assert!(results.iter().all(|r| r.status == CheckStatus::Pass));
         for call in &calls {
@@ -817,10 +830,38 @@ mod tests {
                 assert!(!call.iter().any(|a| a == forbidden), "{forbidden}: {call:?}");
             }
         }
-        for r in &security {
-            assert_eq!(r.status, CheckStatus::NotApplicable);
-            assert_eq!(r.reason_code, Some("security_checks_pending"));
-        }
+    }
+
+    /// Decision 5 of 22 Dec 2026: a Testnet side that is not ready ends the 4
+    /// security checks only.
+    #[tokio::test]
+    async fn on_mainnet_the_other_checks_run_when_testnet_is_not_ready() {
+        let spec = include_str!("../testdata/interface/reference.json");
+        let context = summary::ReadContext {
+            network_name: "mainnet",
+            mode: labels::MODE_MAINNET_READ_ONLY,
+            network_flags: net::mainnet_flags("https://rpc.example.org"),
+            source: DEPOSITOR.to_string(),
+        };
+        let mut vault = fake_vault("100000000", "7");
+        testing::install(move |args| if args[0] == "keys" { Err(silent_failure()) } else { vault(args) });
+        let ready = preflight::MainnetReady {
+            summary: summary::read_summary(VAULT, &context).await,
+            token_args: interface::token_arg_names(spec),
+            constructor: interface::constructor_of(spec),
+            context,
+        };
+        let plan = plan(ready.context.network_flags.clone(), Some(DEPOSITOR), Some(HOLDER));
+        let reporter = StatusReporter::with_mode(None, VAULT, labels::MODE_MAINNET_READ_ONLY).await;
+        let (conformance, security) = tokio::join!(
+            read_only_conformance(VAULT, &plan, &reporter),
+            mainnet_copy::security_checks(VAULT, &ready, &COPY_ACCOUNTS, false, &reporter),
+        );
+        testing::take_calls();
+        assert!(conformance.iter().all(|r| r.status == CheckStatus::Pass));
+        assert!(security.iter().all(|r| r.reason_code == Some("testnet_not_ready")));
+        let all: Vec<CheckResult> = conformance.into_iter().chain(security).collect();
+        assert_eq!(exit_code(&tally(&all)), 3);
     }
 
     #[tokio::test]
@@ -1042,7 +1083,7 @@ mod tests {
             result("total_assets", CheckStatus::Pass, None),
             result("deposit", CheckStatus::Inconclusive, Some("missing_input")),
             result("withdraw", CheckStatus::Inconclusive, Some("insufficient_shares")),
-            result("donation_attack", CheckStatus::NotApplicable, Some("security_checks_pending")),
+            result("donation_attack", CheckStatus::NotApplicable, Some("skipped_by_user")),
         ];
         let json: serde_json::Value = serde_json::to_value(json_results_in(labels::MODE_MAINNET_READ_ONLY, &results)).unwrap();
         assert_eq!(json[0]["runs_on"], "target");
@@ -1050,7 +1091,7 @@ mod tests {
         assert_eq!(json[1]["reason"]["code"], "missing_input");
         assert_eq!(json[2]["reason"]["code"], "insufficient_shares");
         assert_eq!(json[3]["runs_on"], "temporary_copy");
-        assert_eq!(json[3]["reason"]["code"], "security_checks_pending");
+        assert_eq!(json[3]["reason"]["code"], "skipped_by_user");
         for row in json.as_array().unwrap() {
             assert_eq!(row["mode"], "mainnet_read_only");
         }

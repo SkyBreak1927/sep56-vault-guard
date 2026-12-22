@@ -41,9 +41,9 @@ const TESTNET_READ_ONLY_SCOPE_LINE: &str = "- Scope: checks 7 core SEP-56 functi
 /// The `Scope:` line of a Mainnet run.
 const MAINNET_SCOPE_LINE: &str = "- Scope: checks 7 core SEP-56 functions and four basic security \
     risks. On Mainnet, deposit, mint, withdraw and redeem are simulated, not executed, so their \
-    effect on total_assets and total_supply is not checked. The 4 security checks are to run on a \
-    copy of the vault's code deployed on Testnet, not on the Mainnet instance; this version does \
-    not run them yet. Events are not checked. A result describes the scenarios that were run; it \
+    effect on total_assets and total_supply is not checked. The 4 security checks run on a \
+    copy of the vault's code deployed on Testnet, not on the Mainnet instance; the copy holds \
+    Testnet XLM and has none of the instance's state, and their results apply to that copy. Events are not checked. A result describes the scenarios that were run; it \
     is not a statement that the vault is safe or correct.";
 
 /// The `Scope:` line for a mode.
@@ -356,9 +356,10 @@ pub fn preflight_report(
 /// The title and the list lines both reports start with.
 /// The `Mode:` line of a Mainnet report.
 const MAINNET_MODE_LINE: &str = "- Mode: Mainnet read-only. No transaction is sent to Mainnet and \
-    no key is used. Calls on Mainnet are reads, or simulations with --send=no: deposit, mint, \
+    no key is used there. Calls on Mainnet are reads, or simulations with --send=no: deposit, mint, \
     withdraw and redeem are simulated on the Mainnet vault, and a simulation does not check \
-    signatures.";
+    signatures. The 4 security checks send transactions on Testnet only, to a temporary copy of \
+    the vault's code.";
 
 fn header(vault: &str, cli_version: &str, mode: &str) -> Vec<String> {
     let (network, mode_line) = match mode {

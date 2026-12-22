@@ -9,9 +9,9 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `2487227` | Berisi PR #56–#81, sebelum PR `sow2/security-preread`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `fabe799` | Berisi PR #56–#82, sebelum PR `sow2/mainnet-copy`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/security-preread`, PR ke `dev-sow2`; lihat
+Branch kerja yang terbuka: `sow2/mainnet-copy`, PR ke `dev-sow2`; lihat
 bagian 2. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
@@ -45,12 +45,15 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #79 | `da31d40` | D1/D3: matriks cakupan 11 pemeriksaan per mode (`coverage-matrix.md`). Dokumen saja. |
 | #80 | `a37d906` | D3: `summary` di respons server, kartu "Vault summary", pesan per `error_kind`, `## Vault summary` dan `## Reasons` di ekspor web. Testnet saja. |
 | #81 | `2487227` | D1 PR 5 dari 8 (F1 + F2): constructor target dibaca dari spec; yang tidak cocok jadi INCONCLUSIVE `constructor_mismatch` tanpa deploy, dengan daftar argumennya. Fixture Extra Argument Vault. |
-| `sow2/security-preread` | PR ini | D1 PR 6 dari 8 (F4): hash, `query_asset`, `decimals` target dibaca sekali untuk empat pemeriksaan keamanan, satu kali ulang bila jaringan gagal. |
+| #82 | `fabe799` | D1 PR 6 dari 8 (F4): hash, `query_asset`, `decimals` target dibaca sekali untuk empat pemeriksaan keamanan, satu kali ulang bila jaringan gagal. |
+| `sow2/mainnet-copy` | PR ini | D1 PR 7 dari 8: empat pemeriksaan keamanan run Mainnet pada salinan Testnet dari WASM-nya; `copy_not_reproducible`, `testnet_not_ready`, `--skip-security-copy`. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test -p sep56-vault-guard` | 261 lulus (249 unit, 12 tes proses), 1 diabaikan (transaksi Testnet, dijalankan manual); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/mainnet-copy` |
+| Regresi 9 fixture (JSON), before `e1627c6` segar (`cli/` sama dengan `fabe799`) | kesembilannya identik, jumlah dan exit code sesuai | 22 Des 2026, branch `sow2/mainnet-copy` |
 | `cargo test -p sep56-vault-guard` | 244 lulus (232 unit, 12 tes proses); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/security-preread` |
 | Regresi 9 fixture (JSON), before `cc3b437` segar (`cli/` sama dengan `2487227`) | kesembilannya identik, jumlah dan exit code sesuai | 22 Des 2026, branch `sow2/security-preread` |
 | Panggilan `stellar` per run (Reference, `--command-log`) | 104 menjadi 92; tiap baca awal 4 menjadi 1 | 22 Des 2026, branch `sow2/security-preread` |
@@ -97,9 +100,18 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   Mainnet, hanya terbukti lewat unit test. Run nyata 21 Des 2026 ke
   `CDXELK3C…O4IF`: `unsupported_interface`, exit 2, satu `invoke` dengan
   `--send=no`.
-- `missing_input` dan `security_checks_pending` belum muncul di run nyata.
-- Simulasi fungsi vault SEP-56 di Mainnet, dan salinan Testnet dari WASM vault
-  Mainnet yang punya argumen constructor.
+- `missing_input`, `testnet_not_ready` dan `skipped_by_user` belum muncul di
+  run nyata.
+- Simulasi fungsi vault SEP-56 di Mainnet, dan jalur salinan (PR 7) secara utuh
+  dari vault SEP-56 Mainnet. Bagian-bagiannya sudah dijalankan terpisah
+  (`changelog.md` 22 Des).
+- Upload kode baru seukuran vault SEP-56 (40 kB) oleh alat, lalu empat
+  pemeriksaan. Biayanya sekitar 5.800 XLM Testnet dengan batas fee sekitar
+  7.700; pada 22 Des hanya `bob` (sekitar 8.200), `carol` dan `frank` (sekitar
+  9.400–9.500) yang cukup. **Penting untuk demo vault Mainnet:** pastikan satu
+  akun uji punya saldo cukup, atau upload WASM yang sama ke Testnet lebih dulu.
+- Akun uji yang dibuat `docker-entrypoint.sh` mendapat 10.000 XLM dari
+  Friendbot, cukup untuk satu upload seperti itu per akun.
 - Vault SEP-56 di Mainnet belum ditemukan (keputusan D10 masih terbuka).
 - 404 dari Horizon untuk akun acak adalah bukti lemah bahwa tidak ada
   transaksi. Akun yang ada di ledger akan menjadi bukti yang lebih kuat.
@@ -124,9 +136,11 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 - `.claude/launch.json` masih menunjuk `web/serve.ps1` yang tidak ada
   (TERBUKTI, dibaca); pakai `npm run dev` di `web/`.
 
-- Di run Mainnet, baris pemeriksaan 8–11 (NOT_APPLICABLE, tidak dijalankan)
+- Baris 8–11 yang tidak dijalankan (`skipped_by_user`, `copy_not_reproducible`)
   tetap berlabel `runs_on: temporary_copy` (TERBUKTI, dibaca di `labels.rs`).
-  Dicatat saja; layak ditinjau di PR 7.
+  Dibiarkan; dicatat saja.
+- README baris 138 masih menulis tidak ada flag Mainnet (TERBUKTI, dibaca);
+  diperbarui di PR 8.
 - Alasan selain `same` pada `--compare-simulation` hanya lewat unit test.
 - Satu panggilan baca kadang gagal di Testnet dan berhasil saat diulang
   (terlihat 21 dan 22 Des 2026). Penyebabnya belum diketahui. Pembacaan awal
@@ -135,18 +149,18 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 
-PR 1 (#67), PR 2 (#71), PR 3 (#75), PR 4 (#77) dan PR 5 (#81) sudah masuk `dev-sow2`.
+PR 1 (#67), PR 2 (#71), PR 3 (#75), PR 4 (#77), PR 5 (#81) dan PR 6 (#82) sudah masuk `dev-sow2`.
 Keputusan untuk PR 5–7 ada di `design-mainnet-readonly.md` bagian 11.
 Sejak PR 4 run Mainnet menjalankan pemeriksaan
-baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
-`security_checks_pending` sampai PR 7.
+baca-saja setelah preflight; sejak PR 7 pemeriksaan 8–11 berjalan pada salinan
+Testnet.
 
 | PR | Isi |
 |---|---|
 | 4 | Selesai (#77). |
 | 5 | Selesai (#81): argumen constructor dari spec, `constructor_mismatch` INCONCLUSIVE sebelum deploy. |
-| 6 | Selesai di `sow2/security-preread`: F4, constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan keamanan. |
-| 7 | 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |
+| 6 | Selesai (#82): F4, constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan keamanan. |
+| 7 | Selesai di `sow2/mainnet-copy`: 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |
 | 8 | Script regresi, docs, contoh laporan, matriks cakupan, bukti Mainnet. |
 
 ## 6. Sebelum `dev-sow2` masuk `main`
@@ -199,7 +213,7 @@ baca-saja setelah preflight; pemeriksaan 8–11 di Mainnet NOT_APPLICABLE
 | Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web menampilkan `error_kind`, `retryable` dan `preflight` sejak `sow2/web-summary`; `notice` belum. |
 | Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
 | Web UI: opsi Mainnet, pemberitahuan baca-saja | Ditunda setelah CLI (D11); belum ada desain. Ringkasan vault selesai untuk Testnet di `sow2/web-summary`. |
-| Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README perlu tautan ke sana (BELUM, sengaja tidak diubah di PR itu). Nomor baris di catatan kaki berlaku untuk `5442eaf`; perbarui saat PR 7 masuk. |
+| Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README perlu tautan ke sana (BELUM, sengaja tidak diubah di PR itu). Nomor baris di catatan kaki berlaku untuk `3ca12b6` (PR 7). |
 | Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
 | SECURITY.md (PR 8 hanya menyebut README dan docs lain), video demo, Completion Report | Belum direncanakan. |
 

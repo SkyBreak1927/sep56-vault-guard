@@ -4,6 +4,57 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — Cost of the Testnet copy and the account that pays (Deliverable 1)
+
+Branch `sow2/copy-funding`, base `dev-sow2` at `c2875df`. Measurements:
+[`copy-upload-cost.md`](copy-upload-cost.md).
+
+| Item | What was done | Status |
+|---|---|---|
+| Upload cost | Measured for 8 kB and 40 kB. 99.998% is rent, about 356 times the normal rate because Testnet's state is above its target size | TERBUKTI |
+| `aegis-copy` | An optional Testnet identity that pays for the upload and the four deploys of a Mainnet run's copy when it holds enough. Without it the run is as before. Preflight does not ask for it | TERBUKTI (unit tests; real Testnet run) |
+| Fee known first | The upload is simulated, unsigned, before it is sent. When no account holds the fee, nothing is uploaded and the detail names the amount and how to fund it | TERBUKTI (unit tests; the simulated limit equals the one of the real upload) |
+| Friendbot | It does refill an existing account that has run low; the earlier note was wrong | TERBUKTI |
+| New 40 kB code, uploaded by the tool, then the four checks | 3 PASS, 1 FAIL (`donation_attack`), as for the Blind Vault. 7,702 XLM for the upload, 51 XLM for four deploys. This was BELUM in PR 7 | TERBUKTI |
+
+The whole path from a Mainnet SEP-56 vault is still BELUM: none is known.
+
+Verification (23 Dec 2026):
+
+- `cargo test`: 267 passed (255 unit, 12 process), 6 new; 1 ignored, run by hand.
+  `clippy`: only the existing warning in `markdown.rs`. Web 127 and server 16
+  passed, lint 0 errors. TERBUKTI.
+- JSON regression, 9 fixtures, before = `3ca12b6` (the same `cli/` as
+  `c2875df`), after = `9ea9c4e` (the same `cli/` as the head of the branch):
+  passed under the rule below, with Testnet RPC disturbance. TERBUKTI.
+  Six fixtures were identical in the first run. The other three needed repeats:
+
+  | Fixture, run | Before | After | Cause of the INCONCLUSIVE row |
+  |---|---|---|---|
+  | Vault B, first | as expected | `redeem` INCONCLUSIVE | One `total_assets()` read failed without a text and worked when repeated |
+  | Vault B, repeat 1 | `donation_attack` INCONCLUSIVE | as expected | The deploy of the copy failed without a text |
+  | Vault B, repeat 2 | as expected | `withdraw` INCONCLUSIVE | One `total_assets()` read, as in the first run |
+  | Vault B, repeat 3 | as expected | as expected, identical | |
+  | Blind, first | as expected | `donation_attack` INCONCLUSIVE | A `deposit()` call failed without a text |
+  | Blind, repeat 1 | as expected | as expected, identical | |
+  | Positive Control, first | `mint` INCONCLUSIVE | as expected | A `mint()` call failed without a text |
+  | Positive Control, repeat 1 | as expected | as expected, identical | |
+
+  Rule (decision of Pandebu, 23 Dec 2026): a difference that is only
+  INCONCLUSIVE rows may be repeated up to 3 times; it passes when one "after" run
+  equals the expected result and no run has a PASS↔FAIL. No run had one. The
+  branch changes one part of `donation_attack`, the account that deploys the
+  copy. A normal Testnet run gives no such account, so the check's own account
+  deploys as before (read). Pandebu accepted that row with this note.
+  The failures occur with both binaries. Their root cause on Testnet: BELUM.
+- The accounts below 5,000 XLM were refilled through Friendbot before repeat 2:
+  alice 3,732 → 13,732, dave 4,808 → 14,808, erin 4,237 → 14,237, grace 3,182 →
+  13,182. This shows again that Friendbot refills an existing account. TERBUKTI.
+- The upload price is not fixed: nearly all of it is rent for storage on Testnet,
+  and that rate moves with the size of Testnet's state
+  ([`copy-upload-cost.md`](copy-upload-cost.md)). TERBUKTI for the measured hour;
+  how it develops: BELUM.
+
 ## 2026-12-22 — Security checks of a Mainnet run on a Testnet copy, PR 7 of 8 (Deliverable 1)
 
 Branch `sow2/mainnet-copy`, base `dev-sow2` at `fabe799`. Section 6 of
@@ -35,7 +86,7 @@ outside the repo):
 All TERBUKTI. BELUM: an upload of new code of the size of a SEP-56 vault followed
 by the four checks. On the same day one 40 kB upload of the Extra Argument Vault
 cost 5,781 XLM, so two or three such uploads use up the test accounts; Friendbot
-does not refill an existing account. Uploads of code already on Testnet are cheap.
+does not refill an existing account (corrected on 23 Dec 2026: it does). Uploads of code already on Testnet are cheap.
 
 Verification (22 Dec 2026):
 

@@ -1,18 +1,17 @@
-# Handoff SOW 2: keadaan per 22 Desember 2026
+# Handoff SOW 2: keadaan per 23 Desember 2026
 
 Ringkasan untuk melanjutkan pekerjaan. Acuan janji: `docs/sow2/commitments.md`.
 Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 **BELUM**. Rincian ada di `changelog.md` dan `design-*.md` di folder ini.
 
-## 1. Keadaan git (TERBUKTI, dibaca 22 Des 2026 setelah `git fetch --prune`)
+## 1. Keadaan git (TERBUKTI, dibaca 23 Des 2026 setelah `git fetch --prune`)
 
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `fabe799` | Berisi PR #56–#82, sebelum PR `sow2/mainnet-copy`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `c2875df` + PR `sow2/copy-funding` | Berisi PR #56–#83 dan PR `sow2/copy-funding`. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch kerja yang terbuka: `sow2/mainnet-copy`, PR ke `dev-sow2`; lihat
-bagian 2. Branch lokal lama yang punya commit di luar remote:
+Tidak ada branch kerja lain yang terbuka selain yang memuat berkas ini. Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -46,12 +45,16 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #80 | `a37d906` | D3: `summary` di respons server, kartu "Vault summary", pesan per `error_kind`, `## Vault summary` dan `## Reasons` di ekspor web. Testnet saja. |
 | #81 | `2487227` | D1 PR 5 dari 8 (F1 + F2): constructor target dibaca dari spec; yang tidak cocok jadi INCONCLUSIVE `constructor_mismatch` tanpa deploy, dengan daftar argumennya. Fixture Extra Argument Vault. |
 | #82 | `fabe799` | D1 PR 6 dari 8 (F4): hash, `query_asset`, `decimals` target dibaca sekali untuk empat pemeriksaan keamanan, satu kali ulang bila jaringan gagal. |
-| `sow2/mainnet-copy` | PR ini | D1 PR 7 dari 8: empat pemeriksaan keamanan run Mainnet pada salinan Testnet dari WASM-nya; `copy_not_reproducible`, `testnet_not_ready`, `--skip-security-copy`. |
+| #83 | `c2875df` | D1 PR 7 dari 8: empat pemeriksaan keamanan run Mainnet pada salinan Testnet dari WASM-nya; `copy_not_reproducible`, `testnet_not_ready`, `--skip-security-copy`. |
+| #84 | lihat `git log` | D1 (`sow2/copy-funding`): biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test -p sep56-vault-guard` | 267 lulus (255 unit, 12 tes proses), 1 diabaikan (dijalankan manual); clippy hanya warning lama; web 127, server 16, lint 0 error | 23 Des 2026, branch `sow2/copy-funding` |
+| Regresi 9 fixture (JSON), before `3ca12b6` segar (`cli/` sama dengan `c2875df`) | lolos dengan catatan gangguan RPC Testnet: 6 identik di run pertama; `blind` dan `positive-control` identik di ulangan 1, `vault-b` di ulangan 3; tidak pernah PASS↔FAIL (tabel semua run di `changelog.md` 23 Des) | 23 Des 2026, branch `sow2/copy-funding` |
+| Kode baru 40 kB di-upload alat lewat `aegis-copy`, lalu empat pemeriksaan | 3 PASS, 1 FAIL (`donation_attack`); 7.702 XLM + 51 XLM | 22 Des 2026, branch `sow2/copy-funding` |
 | `cargo test -p sep56-vault-guard` | 261 lulus (249 unit, 12 tes proses), 1 diabaikan (transaksi Testnet, dijalankan manual); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/mainnet-copy` |
 | Regresi 9 fixture (JSON), before `e1627c6` segar (`cli/` sama dengan `fabe799`) | kesembilannya identik, jumlah dan exit code sesuai | 22 Des 2026, branch `sow2/mainnet-copy` |
 | `cargo test -p sep56-vault-guard` | 244 lulus (232 unit, 12 tes proses); clippy hanya warning lama; web 127, server 16, lint 0 error | 22 Des 2026, branch `sow2/security-preread` |
@@ -105,13 +108,12 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 - Simulasi fungsi vault SEP-56 di Mainnet, dan jalur salinan (PR 7) secara utuh
   dari vault SEP-56 Mainnet. Bagian-bagiannya sudah dijalankan terpisah
   (`changelog.md` 22 Des).
-- Upload kode baru seukuran vault SEP-56 (40 kB) oleh alat, lalu empat
-  pemeriksaan. Biayanya sekitar 5.800 XLM Testnet dengan batas fee sekitar
-  7.700; pada 22 Des hanya `bob` (sekitar 8.200), `carol` dan `frank` (sekitar
-  9.400–9.500) yang cukup. **Penting untuk demo vault Mainnet:** pastikan satu
-  akun uji punya saldo cukup, atau upload WASM yang sama ke Testnet lebih dulu.
-- Akun uji yang dibuat `docker-entrypoint.sh` mendapat 10.000 XLM dari
-  Friendbot, cukup untuk satu upload seperti itu per akun.
+- Biaya upload kode baru bergerak: 40 kB butuh saldo 8.857 XLM Testnet pada 22
+  Des, naik 15% dalam sekitar satu jam (`copy-upload-cost.md`). Arah
+  selanjutnya BELUM. **Penting untuk demo vault Mainnet:** isi `aegis-copy`
+  (`GCGHPXBYJVLZVL3V4XTJFBSQO6WMHS76CZKVPXPBAF2S7T6CZT2F5INR`, 12.247 XLM pada 23
+  Des) tepat sebelum run; `stellar keys fund` bisa mengisi ulang.
+- Biaya run bila kode salinan sudah diarsipkan Testnet (sekitar 7 hari).
 - Vault SEP-56 di Mainnet belum ditemukan (keputusan D10 masih terbuka).
 - 404 dari Horizon untuk akun acak adalah bukti lemah bahwa tidak ada
   transaksi. Akun yang ada di ledger akan menjadi bukti yang lebih kuat.
@@ -146,6 +148,12 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   (terlihat 21 dan 22 Des 2026). Penyebabnya belum diketahui. Pembacaan awal
   untuk pemeriksaan 8–11 kini diulang sekali; pembacaan lain tetap
   INCONCLUSIVE. Pengulangan itu sendiri belum terlihat di run nyata.
+- Aturan regresi sejak 23 Des 2026 (keputusan Pandebu): beda yang hanya berupa
+  baris INCONCLUSIVE karena panggilan gagal sementara boleh diulang maksimal 3
+  kali; lolos bila satu run "after" sama dengan acuan dan tidak pernah ada
+  PASS↔FAIL. Berhenti bila ada PASS↔FAIL, baris yang sama INCONCLUSIVE di semua
+  run "after", atau branch mengubah kode pemeriksaan yang barisnya berbeda.
+  Akun uji di bawah 5.000 XLM diisi ulang dulu dengan `stellar keys fund`.
 
 ## 5. Sisa PR kode D1 (dari `design-mainnet-readonly.md` bagian 8)
 

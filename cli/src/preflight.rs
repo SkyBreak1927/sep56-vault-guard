@@ -541,14 +541,34 @@ async fn mainnet_steps(
     Ok((context, probe.token_args, probe.constructor))
 }
 
+/// The optional identity that pays for the Testnet copy. No preflight asks for
+/// it, and a run without it works as it did before.
+pub const COPY_ACCOUNT: &str = "aegis-copy";
+
+/// The accounts that could pay for the Testnet copy of a Mainnet vault's code,
+/// with their XLM.
+#[derive(Debug)]
+pub struct Payers {
+    /// The test account with the most XLM; `None` when no balance could be read.
+    pub richest: Option<(String, f64)>,
+    /// What [`COPY_ACCOUNT`] holds; `None` when there is no such identity, or it
+    /// is not on Testnet, or its balance could not be read.
+    pub copy_account: Option<f64>,
+}
+
+async fn copy_account_balance() -> Option<f64> {
+    let args = ["keys".to_string(), "address".to_string(), COPY_ACCOUNT.to_string()];
+    let address = run_stellar(&args).await.ok()?;
+    native_balance(address.trim()).await.ok()?
+}
+
 /// The Testnet side of a Mainnet run, before a copy of the vault's code is put
 /// there: every identity exists, the endpoint behind `--network testnet`
 /// reports the Testnet passphrase (a local entry of that name could point
 /// anywhere), and every account exists on Testnet. `Err` is one or two
-/// sentences for the reader; it ends the 4 security checks only. `Ok` names the
-/// account with the most XLM (the first one when no balance could be read): code
-/// that is new to Testnet is expensive to upload.
-pub async fn testnet_ready(vault: &str, accounts: &[&str]) -> Result<String, String> {
+/// sentences for the reader; it ends the 4 security checks only. `Ok` is who could
+/// pay for the copy.
+pub async fn testnet_ready(vault: &str, accounts: &[&str]) -> Result<Payers, String> {
     let sentence = |e: PreflightError| {
         let problem = e.problem.trim_end_matches(". No check was run.").trim_end_matches('.');
         format!("{problem} (`{}`).", e.code)
@@ -564,7 +584,7 @@ pub async fn testnet_ready(vault: &str, accounts: &[&str]) -> Result<String, Str
         eprintln!("[WARN] {warning}");
     }
     if unfunded.is_empty() {
-        Ok(richest.map_or_else(|| accounts[0].to_string(), |(name, _)| name))
+        Ok(Payers { richest, copy_account: copy_account_balance().await })
     } else {
         Err(format!(
             "these test accounts do not exist on Testnet yet: {}. Fund each with `stellar keys fund \
@@ -749,6 +769,11 @@ pub const UNFUNDED_IN_TESTS: &str = "GUNFUNDED";
 /// The address with the largest balance under a recording runner.
 #[cfg(test)]
 pub const RICHEST_IN_TESTS: &str = "GRICHEST";
+/// Addresses of [`COPY_ACCOUNT`] with enough XLM, and with too little.
+#[cfg(test)]
+pub const COPY_ACCOUNT_IN_TESTS: &str = "GCOPYACCOUNT";
+#[cfg(test)]
+pub const POOR_COPY_ACCOUNT_IN_TESTS: &str = "GPOORCOPYACCOUNT";
 
 /// Reads an account's native balance from Horizon. `Ok(None)` means Horizon
 /// knows nothing about the account, which for testnet means unfunded.
@@ -770,6 +795,8 @@ async fn native_balance(address: &str) -> Result<Option<f64>, String> {
         return Ok(match address {
             UNFUNDED_IN_TESTS => None,
             RICHEST_IN_TESTS => Some(20_000.0),
+            COPY_ACCOUNT_IN_TESTS => Some(9_000.0),
+            POOR_COPY_ACCOUNT_IN_TESTS => Some(50.0),
             _ => Some(10_000.0),
         });
     }

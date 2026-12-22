@@ -18,8 +18,8 @@ use sha2::{Digest, Sha256};
 use crate::checks::{self, CheckResult, CopySource, Stop, TargetRead};
 use crate::interface::{Constructor, TokenArgs};
 use crate::net;
-use crate::preflight::{self, MainnetReady};
-use crate::rpc::{diagnose_deploy, diagnose_info, run_stellar, Diagnosis};
+use crate::preflight::{self, MainnetReady, Payers, COPY_ACCOUNT};
+use crate::rpc::{self, diagnose_deploy, diagnose_info, run_stellar, Diagnosis};
 use crate::status::{run_tracked, StatusReporter};
 
 /// `reason_code` when no copy of the Mainnet code could be made on Testnet.
@@ -132,9 +132,68 @@ async fn fetch_wasm(vault: &str, network: &[String], hash: &str, file: &Path) ->
     Ok(())
 }
 
+/// XLM kept aside for the four deploys and the account's minimum balance, on top
+/// of the fee of the upload. On 22 Dec 2026 a deploy had a fee limit of up to
+/// 35 XLM.
+const DEPLOY_RESERVE_XLM: f64 = 200.0;
+
+/// Who pays for the copy.
+#[derive(Debug, PartialEq)]
+struct Payer {
+    name: String,
+    /// It also deploys the four copies. Otherwise each check deploys its own.
+    deploys: bool,
+}
+
+/// [`COPY_ACCOUNT`] when it exists and holds enough, otherwise the test account
+/// with the most XLM. `fee` is the current fee limit of the upload; when it is
+/// not known, the larger balance decides. `Err`: nobody can pay, in sentences.
+fn choose_payer(payers: &Payers, first: &str, fee: Option<f64>) -> Result<Payer, String> {
+    let most = payers.richest.as_ref().map_or(0.0, |(_, xlm)| *xlm);
+    if let Some(held) = payers.copy_account {
+        let enough = match fee {
+            Some(fee) => held >= fee + DEPLOY_RESERVE_XLM,
+            None => held >= most && held >= DEPLOY_RESERVE_XLM,
+        };
+        if enough {
+            return Ok(Payer { name: COPY_ACCOUNT.to_string(), deploys: true });
+        }
+    }
+    let Some((name, held)) = &payers.richest else {
+        return Ok(Payer { name: first.to_string(), deploys: false });
+    };
+    if let Some(fee) = fee
+        && *held < fee
+    {
+        let copy_account = match payers.copy_account {
+            Some(xlm) => format!("`{COPY_ACCOUNT}` holds {xlm:.0} XLM"),
+            None => format!("there is no funded `{COPY_ACCOUNT}`"),
+        };
+        return Err(format!(
+            "uploading this code to Testnet needs about {fee:.0} Testnet XLM right now, and no test \
+             account holds that much: `{name}` has the most with {held:.0} XLM, and {copy_account}. {}",
+            how_to_fund(fee)
+        ));
+    }
+    Ok(Payer { name: name.clone(), deploys: false })
+}
+
+/// How to get an account that can pay `fee`. Friendbot also adds 10,000 XLM to an
+/// account that exists and has run low (seen on 22 Dec 2026 with 2,247 XLM).
+fn how_to_fund(fee: f64) -> String {
+    let need = fee + DEPLOY_RESERVE_XLM;
+    format!(
+        "Give `{COPY_ACCOUNT}` at least {need:.0} XLM: `stellar keys generate {COPY_ACCOUNT} --network \
+         testnet --fund` creates it with 10,000 XLM from Friendbot, and `stellar keys fund \
+         {COPY_ACCOUNT} --network testnet` refills it. If that is not enough, fund another new \
+         identity and send its XLM with `stellar tx new payment --source-account <name> \
+         --destination {COPY_ACCOUNT} --amount <stroops> --network testnet`."
+    )
+}
+
 /// Uploads `file` to Testnet, unchanged, and confirms the hash. The network is
 /// not a parameter: it is always `--network testnet`. Never repeated.
-async fn upload_to_testnet(file: &Path, hash: &str, account: &str) -> Result<(), Stop> {
+async fn upload_to_testnet(file: &Path, hash: &str, account: &str, fee: Option<f64>) -> Result<(), Stop> {
     let mut args = list(&["contract", "upload", "--wasm", &file.display().to_string(), "--source-account", account]);
     args.extend(net::testnet_flags());
     // The CLI optimizes by default, which would give other bytes.
@@ -149,12 +208,15 @@ async fn upload_to_testnet(file: &Path, hash: &str, account: &str) -> Result<(),
             let diag = diagnose_deploy(&e).await;
             // With `--quiet` the CLI prints nothing when the account cannot pay.
             if diag.raw.is_none() && !diag.class.is_network() {
+                let cost = match fee {
+                    Some(fee) => format!("about {fee:.0} Testnet XLM right now. {}", how_to_fund(fee)),
+                    None => "an amount that could not be read from the Testnet RPC.".to_string(),
+                };
                 return Err(not_reproducible(
                     &format!(
-                        "uploading the code to Testnet failed, and the CLI printed no reason. The \
-                         first upload of a contract's code costs XLM for its storage (about 5,800 \
-                         Testnet XLM for 40 kB on 22 Dec 2026), so `{account}`, the test account \
-                         with the most XLM, may hold too little."
+                        "uploading the code to Testnet failed, and the CLI printed no reason. \
+                         `{account}`, which pays for it, may hold too little: the first upload of a \
+                         contract's code pays rent for its storage, {cost}"
                     ),
                     None,
                 ));
@@ -206,7 +268,7 @@ pub async fn prepare(vault: &str, ready: &MainnetReady, accounts: &Accounts<'_>)
         ));
     }
 
-    let uploader = preflight::testnet_ready(vault, &accounts.all()).await.map_err(|why| Stop::Inconclusive {
+    let payers = preflight::testnet_ready(vault, &accounts.all()).await.map_err(|why| Stop::Inconclusive {
         reason: TESTNET_NOT_READY,
         detail: format!(
             "this check runs on a Testnet copy of the vault's code, and the Testnet side is not \
@@ -217,15 +279,27 @@ pub async fn prepare(vault: &str, ready: &MainnetReady, accounts: &Accounts<'_>)
 
     let file = TempWasm::new();
     fetch_wasm(vault, network, &mainnet.wasm_hash, &file.0).await?;
-    put_on_testnet(&file.0, mainnet, &uploader).await
+    put_on_testnet(&file.0, mainnet, &payers, accounts.attacker).await
 }
 
-/// Uploads the code and names the stand-in asset; what the four checks deploy
-/// their copies from.
-async fn put_on_testnet(file: &Path, mainnet: CopySource, account: &str) -> TargetRead {
+/// Chooses who pays, uploads the code and names the stand-in asset; what the
+/// four checks deploy their copies from. `first` is the account used when no
+/// balance could be read.
+async fn put_on_testnet(file: &Path, mainnet: CopySource, payers: &Payers, first: &str) -> TargetRead {
     let underlying_asset = testnet_native_asset().await?;
-    upload_to_testnet(file, &mainnet.wasm_hash, account).await?;
-    Ok(CopySource { underlying_asset, from_mainnet: true, ..mainnet })
+    let asks = payers.richest.as_ref().map_or(first, |(name, _)| name);
+    let fee = rpc::testnet_upload_fee(&file.display().to_string(), asks).await;
+    let payer = choose_payer(payers, first, fee).map_err(|why| not_reproducible(&why, None))?;
+    if let (Some(held), Some(fee), false) = (payers.copy_account, fee, payer.deploys) {
+        eprintln!(
+            "[WARN] {COPY_ACCOUNT} holds {held:.0} XLM, under the {:.0} XLM this copy needs; {} pays for the upload",
+            fee + DEPLOY_RESERVE_XLM,
+            payer.name
+        );
+    }
+    upload_to_testnet(file, &mainnet.wasm_hash, &payer.name, fee).await?;
+    let deployer = payer.deploys.then_some(payer.name);
+    Ok(CopySource { underlying_asset, from_mainnet: true, deployer, ..mainnet })
 }
 
 /// Says in the detail where the result comes from.
@@ -321,6 +395,11 @@ mod tests {
         NoIdentities,
         Unfunded,
         TestnetIsMainnet,
+        /// `aegis-copy` holds enough, holds too little; the fee is above every balance.
+        CopyAccount,
+        PoorCopyAccount,
+        FeeTooHigh,
+        FeeUnknown,
     }
 
     fn failed(text: &str) -> RpcError {
@@ -339,6 +418,11 @@ mod tests {
         match words.as_slice() {
             ["keys", "address", "erin"] if fault == Fault::NoIdentities => Err(failed("not found")),
             ["keys", "address", "erin"] if fault == Fault::Unfunded => Ok(preflight::UNFUNDED_IN_TESTS.to_string()),
+            ["keys", "address", "aegis-copy"] => match fault {
+                Fault::CopyAccount => Ok(preflight::COPY_ACCOUNT_IN_TESTS.to_string()),
+                Fault::PoorCopyAccount => Ok(preflight::POOR_COPY_ACCOUNT_IN_TESTS.to_string()),
+                _ => Err(failed("not found")),
+            },
             ["keys", "address", "dave"] => Ok(preflight::RICHEST_IN_TESTS.to_string()),
             ["keys", "address", _] => Ok(LOCAL.to_string()),
             ["network", "info", ..] => {
@@ -355,6 +439,11 @@ mod tests {
                 std::fs::write(after(args, "--out-file"), bytes).unwrap();
                 Ok(String::new())
             }
+            ["contract", "upload", ..] if words.contains(&"--build-only") => match fault {
+                Fault::FeeTooHigh => Ok("25000".to_string()),
+                Fault::FeeUnknown => Err(failed("")),
+                _ => Ok("5000".to_string()),
+            },
             ["contract", "upload", ..] if fault == Fault::UploadFails => Err(failed("")),
             ["contract", "upload", ..] if fault == Fault::UploadOtherHash => Ok("cd".repeat(32)),
             ["contract", "upload", ..] => Ok(sha256_hex(&std::fs::read(after(args, "--wasm")).unwrap())),
@@ -397,8 +486,17 @@ mod tests {
         (results, testing::take_calls())
     }
 
+    /// The unsigned transaction that only asks for the fee.
+    fn only_built(call: &[String]) -> bool {
+        call.iter().any(|a| a == "--build-only")
+    }
+
     fn count(calls: &[Vec<String>], word: &str) -> usize {
-        calls.iter().filter(|c| c.get(1).map(String::as_str) == Some(word)).count()
+        calls.iter().filter(|c| c.get(1).map(String::as_str) == Some(word) && !only_built(c)).count()
+    }
+
+    fn payers_of(calls: &[Vec<String>], word: &str) -> Vec<String> {
+        calls.iter().filter(|c| c[1] == word && !only_built(c)).map(|c| after(c, "--source-account").to_string()).collect()
     }
 
     fn assert_all(results: &[CheckResult; 4], status: CheckStatus, reason: &str) {
@@ -416,7 +514,8 @@ mod tests {
         for fault in [
             Fault::Nothing, Fault::EightDecimals, Fault::OtherBytes, Fault::FetchUnreachable,
             Fault::ReadsUnreachable, Fault::UploadOtherHash, Fault::UploadFails, Fault::DeployFails,
-            Fault::NoIdentities, Fault::Unfunded, Fault::TestnetIsMainnet,
+            Fault::NoIdentities, Fault::Unfunded, Fault::TestnetIsMainnet, Fault::CopyAccount,
+            Fault::PoorCopyAccount, Fault::FeeTooHigh, Fault::FeeUnknown,
         ] {
             let (_, calls) = run(fault, conforming(), false).await;
             for call in &calls {
@@ -444,9 +543,10 @@ mod tests {
     /// The same upload and deploys, pointed at Mainnet, never reach the runner.
     #[tokio::test]
     async fn an_upload_or_deploy_for_mainnet_is_refused_before_it_is_run() {
-        let (_, calls) = run(Fault::Nothing, conforming(), false).await;
-        let sent: Vec<_> = calls.into_iter().filter(|c| ["upload", "deploy"].contains(&c[1].as_str())).collect();
-        assert_eq!(sent.len(), 5, "one upload, four deploys");
+        let (_, mut sent) = run(Fault::Nothing, conforming(), false).await;
+        sent.extend(run(Fault::CopyAccount, conforming(), false).await.1);
+        sent.retain(|c| ["upload", "deploy"].contains(&c[1].as_str()));
+        assert_eq!(sent.len(), 12, "per run: one fee question, one upload, four deploys");
         testing::install(|args| panic!("the runner was reached: {args:?}"));
         for call in sent {
             let at = call.iter().position(|a| a == "--network").unwrap();
@@ -470,13 +570,70 @@ mod tests {
             assert_eq!(after(call, "--asset"), NATIVE);
             assert_eq!(after(call, "--decimals_offset"), "3");
         }
-        let upload = calls.iter().find(|c| c[1] == "upload").unwrap();
+        let upload = calls.iter().find(|c| c[1] == "upload" && !only_built(c)).unwrap();
         assert!(upload.iter().any(|a| a == "--optimize=false"), "the bytes must stay the same");
         assert_eq!(after(upload, "--source-account"), "dave", "the account with the most XLM pays");
         for r in &results {
             assert!(r.detail.starts_with(&format!("On a Testnet copy of the Mainnet code (hash {hash}): ")), "{}", r.detail);
             assert_eq!(labels::runs_on_in(labels::MODE_MAINNET_READ_ONLY, &r.name), "temporary_copy");
         }
+    }
+
+    #[tokio::test]
+    async fn aegis_copy_pays_for_the_upload_and_all_four_deploys_when_it_can() {
+        let (_, calls) = run(Fault::CopyAccount, conforming(), false).await;
+        assert_eq!(payers_of(&calls, "upload"), ["aegis-copy"]);
+        assert_eq!(payers_of(&calls, "deploy"), ["aegis-copy"; 4]);
+        for call in calls.iter().filter(|c| c.iter().any(|a| a == "aegis-copy") && c[0] != "keys") {
+            assert!(is_testnet_class(call), "{call:?}");
+            assert_ne!(call[1], "invoke", "the checks keep their own accounts: {call:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_funded_aegis_copy_the_run_is_as_before() {
+        for fault in [Fault::Nothing, Fault::PoorCopyAccount] {
+            let (_, calls) = run(fault, conforming(), false).await;
+            assert_eq!(payers_of(&calls, "upload"), ["dave"]);
+            let mut deployers = payers_of(&calls, "deploy");
+            deployers.sort();
+            assert_eq!(deployers, ["carol", "dave", "erin", "grace"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fee_nobody_can_pay_is_named_and_nothing_is_uploaded() {
+        let (results, calls) = run(Fault::FeeTooHigh, conforming(), false).await;
+        assert_all(&results, CheckStatus::Inconclusive, COPY_NOT_REPRODUCIBLE);
+        assert_eq!((count(&calls, "upload"), count(&calls, "deploy")), (0, 0));
+        for part in ["about 25000 Testnet XLM", "`dave` has the most with 20000 XLM", "at least 25200 XLM", "stellar keys generate aegis-copy --network testnet --fund"] {
+            assert!(results[0].detail.contains(part), "{part}: {}", results[0].detail);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_fee_does_not_stop_the_upload() {
+        let (_, calls) = run(Fault::FeeUnknown, conforming(), false).await;
+        assert_eq!(payers_of(&calls, "upload"), ["dave"]);
+    }
+
+    #[test]
+    fn the_payer_is_aegis_copy_only_when_it_holds_the_fee_and_the_reserve() {
+        let pick = |copy_account, richest: Option<f64>, fee| {
+            let payers = Payers { richest: richest.map(|xlm| ("bob".to_string(), xlm)), copy_account };
+            choose_payer(&payers, "grace", fee).map(|p| (p.name, p.deploys)).map_err(|_| ())
+        };
+        let shared = Ok(("aegis-copy".to_string(), true));
+        let bob = Ok(("bob".to_string(), false));
+        assert_eq!(pick(Some(5_200.0), Some(9_000.0), Some(5_000.0)), shared);
+        assert_eq!(pick(Some(5_199.0), Some(9_000.0), Some(5_000.0)), bob);
+        assert_eq!(pick(None, Some(9_000.0), Some(5_000.0)), bob);
+        assert_eq!(pick(Some(5_199.0), Some(4_999.0), Some(5_000.0)), Err(()));
+        // The fee is not known: the larger balance.
+        assert_eq!(pick(Some(9_500.0), Some(9_000.0), None), shared);
+        assert_eq!(pick(Some(8_000.0), Some(9_000.0), None), bob);
+        // No balance could be read.
+        assert_eq!(pick(None, None, Some(5_000.0)), Ok(("grace".to_string(), false)));
     }
 
     #[tokio::test]
@@ -598,15 +755,18 @@ mod tests {
     async fn on_real_testnet_the_four_checks_run_on_an_uploaded_copy() {
         let file = PathBuf::from(std::env::var("AEGIS_COPY_WASM").expect("AEGIS_COPY_WASM"));
         let offset = std::env::var("AEGIS_COPY_OFFSET").expect("AEGIS_COPY_OFFSET").parse().unwrap();
-        let uploader = preflight::testnet_ready(VAULT, &ACCOUNTS.all()).await.unwrap();
+        let payers = preflight::testnet_ready(VAULT, &ACCOUNTS.all()).await.unwrap();
+        println!("could pay: {payers:?}");
         let read = CopySource {
             wasm_hash: sha256_hex(&std::fs::read(&file).unwrap()),
             underlying_asset: MAINNET_ASSET.to_string(),
             asset_decimals: 7,
             decimals_offset: offset,
             from_mainnet: false,
+            deployer: None,
         };
-        let target = put_on_testnet(&file, read, &uploader).await;
+        let target = put_on_testnet(&file, read, &payers, ACCOUNTS.attacker).await;
+        println!("deployed by: {:?}", target.as_ref().ok().map(|t| &t.deployer));
         let tokens = crate::interface::token_arg_names(include_str!("../testdata/interface/reference.json"));
         let reporter = StatusReporter::with_mode(None, VAULT, labels::MODE_MAINNET_READ_ONLY).await;
         for r in run_on(&target, &tokens, &ACCOUNTS, &reporter).await {

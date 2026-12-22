@@ -314,6 +314,54 @@ pub async fn deploy_contract(
     run_stellar(&full_args).await
 }
 
+/// The highest fee, in XLM, that uploading the Wasm in `file` to Testnet may
+/// take right now, from a simulation of an unsigned transaction. `None` when it
+/// cannot be found out. Nothing is signed or sent.
+///
+/// Code that is already on Testnet costs next to nothing; for new code the price
+/// is nearly all rent and moves with the size of Testnet's state
+/// (`docs/sow2/copy-upload-cost.md`).
+pub async fn testnet_upload_fee(file: &str, account: &str) -> Option<f64> {
+    let mut args: Vec<String> =
+        ["contract", "upload", "--wasm", file, "--source-account", account].iter().map(|s| s.to_string()).collect();
+    args.extend(crate::net::testnet_flags());
+    args.extend(["--optimize=false", "--build-only", "--quiet"].iter().map(|s| s.to_string()));
+    let transaction = run_stellar(&args).await.ok()?;
+
+    // Under test with a recording runner there is no network: the reply to the
+    // command above is the fee itself.
+    #[cfg(test)]
+    if testing::recording() {
+        return transaction.parse().ok();
+    }
+
+    let request = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "simulateTransaction",
+        "params": { "transaction": transaction.trim() },
+    });
+    let answer: serde_json::Value = reqwest::Client::new()
+        .post("https://soroban-testnet.stellar.org")
+        .timeout(std::time::Duration::from_secs(20))
+        .json(&request)
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    upload_fee_in(&answer)
+}
+
+/// `minResourceFee` (stroops, as text) of a simulation answer, in XLM.
+fn upload_fee_in(answer: &serde_json::Value) -> Option<f64> {
+    let result = answer.get("result")?;
+    if result.get("error").is_some() {
+        return None;
+    }
+    let stroops: f64 = result.get("minResourceFee")?.as_str()?.parse().ok()?;
+    Some(stroops / 10_000_000.0)
+}
+
 /// Fetches the SHA-256 hash of a deployed contract's Wasm executable, by
 /// its contract address, via `stellar contract info hash`.
 ///
@@ -835,6 +883,15 @@ Event log (newest first):
     const J_INFO_HASH_OF_MISSING_CONTRACT: &str = r####"❌ error: contract not found: CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"####;
 
     const EMPTY_STDERR_PLACEHOLDER: &str = "<no stderr output>";
+
+    #[test]
+    fn the_upload_fee_is_read_from_a_simulation_answer() {
+        let fee = |text: &str| upload_fee_in(&serde_json::from_str(text).unwrap());
+        assert_eq!(fee(r#"{"result":{"minResourceFee":"87218243516","transactionData":"x"}}"#), Some(8721.8243516));
+        assert_eq!(fee(r#"{"result":{"error":"HostError","minResourceFee":"1"}}"#), None);
+        assert_eq!(fee(r#"{"error":{"code":-32602}}"#), None);
+        assert_eq!(fee(r#"{"result":{}}"#), None);
+    }
 
     #[test]
     fn zero_balance_on_a_custom_token_is_insufficient_balance() {

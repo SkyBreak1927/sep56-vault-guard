@@ -13,7 +13,8 @@ export const limitations: DocsPage = {
       blocks: [
         list(
           'The checker checks 7 core SEP-56 functions and four basic security risks. It is functional and adversarial testing, not a substitute for a formal third-party security review.',
-          'Testnet only. There is no option for another network.',
+          'On Mainnet the checker is read-only: `deposit`, `mint`, `withdraw` and `redeem` are only simulated, so signatures and changes of `total_assets` and `total_supply` are not checked there.',
+          'The web app does not run the 4 security checks for a Mainnet vault. The CLI runs them on a Testnet copy, which has the code of the vault but not its state or its asset.',
           'The Deposit and Withdraw events are not checked.',
           'The `max_*` reads check a lower bound only, not the exact limit a vault should report.',
           '`convert_to_shares` and `convert_to_assets` check a round-trip bound, not that every conversion rounds down.',

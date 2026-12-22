@@ -4,6 +4,18 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — Mainnet in the web docs and INTEGRATE.md (Deliverable 3)
+
+Branch `sow2/docs-web-mainnet`, base `dev-sow2` at `2a12378`. Texts only; `cli/`
+and `server/` are unchanged, so no regression run.
+
+| Item | What was done | Status |
+|---|---|---|
+| Web docs | "The network is fixed to Testnet", "Testnet only" and the sidebar line are replaced. New sections on the Mainnet read-only mode in Getting Started and Running a check; `network`, `depositor` and `holder` in Check API; the read-only modes and their reason codes in Output | TERBUKTI (read in `cli/src/main.rs`, `labels.rs`, `server/index.js`) |
+| `docs/INTEGRATE.md` | Same correction, and a new section 9 for a vault on Mainnet | TERBUKTI |
+| Still said | On Testnet the 7 core checks change the state of the vault | TERBUKTI (test) |
+| Left as it is | The consent box for a Testnet run says "This runs on Stellar Testnet only": agreed text, shown only when Testnet is chosen | |
+
 ## 2026-12-23 — A failed read is tried once more (Deliverable 1)
 
 Branch `sow2/read-retry`, base `dev-sow2` at `39d1787`. First stopped by the

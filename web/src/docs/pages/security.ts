@@ -12,6 +12,9 @@ export const security: DocsPage = {
       title: 'How the copy is made',
       blocks: [
         text(
+          "The copy is always on Testnet. For a Mainnet vault, the web app does not run these four checks. The CLI runs them on a Testnet copy of the vault's code, with Testnet XLM as the asset; the result applies to that copy, not to the Mainnet instance.",
+        ),
+        text(
           "Each check reads the target's Wasm hash, underlying asset (`query_asset`) and `decimals_offset` (the vault's `decimals()` minus the asset's `decimals()`), deploys a fresh copy with that configuration, and runs its scenario on the copy.",
         ),
         text(

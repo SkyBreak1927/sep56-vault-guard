@@ -1,9 +1,10 @@
 # Integrating a vault that uses a custom token
 
 Aegis Vault checks 7 core SEP-56 functions and four basic security risks of a
-tokenized vault, on Stellar Testnet only. This guide covers one practical step
-that the README only mentions: **funding the test accounts when the vault's
-underlying asset is a custom token.**
+tokenized vault, on Stellar Testnet or, read-only, on Mainnet. This guide covers
+one practical step of a Testnet run that the README only mentions: **funding the
+test accounts when the vault's underlying asset is a custom token.** For a vault
+on Mainnet, see section 9; nothing has to be funded there.
 
 ## 1. When you need this
 
@@ -261,11 +262,12 @@ Testnet tokens have no monetary value, so spending them costs nothing real.
 
 ## 8. Limits
 
-- **The seven conformance checks change the target vault's state.** They make
+- **On Testnet, the seven conformance checks change the target vault's state.** They make
   real `deposit`, `mint`, `withdraw` and `redeem` calls on the vault you pass to
   `--vault`, using Testnet funds. Only the four security checks use a temporary
   copy of the vault; they deploy it, attack it, and only read the target.
-- **Testnet only.** There is no option to point the checker at another network.
+- **This guide is for Testnet runs.** Testnet is the default network. On Mainnet
+  the checker is read-only (section 9).
 - **A vault with a different constructor** cannot be covered by the four
   security checks, because the temporary copy cannot be deployed. They end as
   `INCONCLUSIVE` with `constructor_mismatch`. See "Constructor requirements for the security checks" in section 3.
@@ -285,3 +287,43 @@ Testnet tokens have no monetary value, so spending them costs nothing real.
     by the maintainer;
   - sending the tokens with `transfer` from a holder (the measured run used the
     test token's admin `mint`).
+
+## 9. A vault on Mainnet (read-only)
+
+On Mainnet the checker signs nothing and sends nothing, and it needs no secret
+key. No option changes this. It is not in the v0.5.0 binaries: build from source
+until the next release.
+
+- `total_assets`, `convert_to_shares` and `convert_to_assets` are read from the
+  vault.
+- `deposit`, `mint`, `withdraw` and `redeem` are simulated with `--send=no`, and
+  each result is compared with the matching `preview_*` function. The vault does
+  not change. Signatures and the changes of `total_assets` and `total_supply` are
+  not checked.
+- **Two public addresses are optional.** `--depositor` holds the underlying asset
+  (for `deposit` and `mint`) and `--holder` holds shares of the vault (for
+  `withdraw` and `redeem`). Without them, the checks that need them end as
+  `INCONCLUSIVE` with `missing_input`. The accounts are only named in the
+  simulation; nothing is taken from them.
+- **The four security checks are not run from the web app** for a Mainnet vault.
+  The CLI can run them on a temporary Testnet copy of the vault's code, paid with
+  Testnet XLM from the test identities, or leave them out with
+  `--skip-security-copy`. The result applies to the copy, not to the Mainnet
+  vault.
+
+From the web app: choose Mainnet under "Network", paste the vault address and,
+if you have them, the two public addresses. From the CLI:
+
+```bash
+./target/release/sep56-vault-guard \
+  --network mainnet \
+  --rpc-url <YOUR_MAINNET_RPC_URL> \
+  --vault <VAULT_ADDRESS> \
+  --source-address <G_ADDRESS> \
+  --depositor <G_ADDRESS> \
+  --holder <G_ADDRESS>
+```
+
+All flags are in the README's
+[Mainnet read-only mode](../README.md#mainnet-read-only-mode). No finished run on
+a Mainnet SEP-56 vault exists yet, because the project knows of none.

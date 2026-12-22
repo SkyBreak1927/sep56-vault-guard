@@ -1,4 +1,4 @@
-import { code, optional, params, table, text, verified } from '../blocks'
+import { code, optional, param, params, table, text, unverified, verified } from '../blocks'
 import type { DocsPage } from '../types'
 
 export const cli: DocsPage = {
@@ -58,11 +58,51 @@ export const cli: DocsPage = {
       ],
     },
     {
+      id: 'mainnet',
+      title: 'Mainnet, read-only',
+      blocks: [
+        text(
+          'With `--network mainnet` nothing is signed for Mainnet and nothing is sent to it. The vault is read, and `deposit`, `mint`, `withdraw` and `redeem` are simulated with `--send=no`. No option changes this, and the tool never asks for a secret key.',
+        ),
+        unverified('This mode is not in the v0.5.0 binaries. Until the next release, build from source.'),
+        code(
+          'bash',
+          'terminal',
+          `./sep56-vault-guard \\
+  --network mainnet \\
+  --rpc-url <YOUR_MAINNET_RPC_URL> \\
+  --vault <CONTRACT_ADDRESS> \\
+  --source-address <G_ADDRESS> \\
+  --depositor <G_ADDRESS> \\
+  --holder <G_ADDRESS>`,
+          'EXAMPLE',
+        ),
+        params(
+          [
+            param('--network mainnet', 'flag', 'Read-only run on Mainnet. `--vault` must be given.'),
+            optional('--rpc-url', 'url', 'The Mainnet RPC endpoint. Without it, the environment variable `AEGIS_MAINNET_RPC_URL` is used. One of the two is needed; there is no built-in endpoint.'),
+            param('--source-address', 'G… address', 'The public key that simulations name as their source.'),
+            optional('--depositor', 'G… address', "A public key that holds the vault's underlying asset, for `deposit` and `mint`."),
+            optional('--holder', 'G… address', 'A public key that holds shares of the vault, for `withdraw` and `redeem`.'),
+            optional('--skip-security-copy', 'flag', 'Leave out the 4 security checks. They become `NOT_APPLICABLE`.'),
+          ],
+          'PARAMETERS',
+        ),
+        text(
+          'The addresses must not belong to an identity stored in your Stellar CLI. Without `--depositor` or `--holder`, the two checks that need it end as `INCONCLUSIVE` with `missing_input`.',
+        ),
+        text(
+          "Without `--skip-security-copy`, the 4 security checks run on a Testnet copy of the vault's code, paid with Testnet XLM from your test identities. Nothing of that touches Mainnet.",
+        ),
+        text('`--read-only` gives the same mode for a Testnet vault.'),
+      ],
+    },
+    {
       id: 'accounts',
       title: 'Which account each check uses',
       blocks: [
         text(
-          'The 7 conformance checks run one after another on the target vault. The 4 security checks run at the same time as each other and as the conformance sequence, so each has its own account.',
+          'In a normal Testnet run, the 7 conformance checks run one after another on the target vault. The 4 security checks run at the same time as each other and as the conformance sequence, so each has its own account.',
         ),
         table(
           ['Account', 'Check'],
@@ -81,9 +121,9 @@ export const cli: DocsPage = {
       title: 'Run time and network',
       blocks: [
         text(
-          'A run usually takes about a minute, sometimes longer. Every chain interaction calls `stellar contract invoke` or `stellar contract deploy` against Testnet.',
+          'A run usually takes about a minute, sometimes longer. Every chain interaction calls `stellar contract invoke` or `stellar contract deploy`.',
         ),
-        verified('The network is fixed to Testnet in `cli/src/rpc.rs`. There is no flag for another network.'),
+        verified('Testnet is the default network. Every `stellar` command passes one gate (`cli/src/net.rs`), which lets only reads and `--send=no` simulations through to Mainnet.'),
         text(
           'Do not run two checks at the same time with the same identities: transactions from one account race on sequence numbers, and the failures would be about the collision, not about the vault.',
         ),

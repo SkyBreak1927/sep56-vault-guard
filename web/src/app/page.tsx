@@ -1,9 +1,11 @@
 import { PageAmbience } from '@/components/Ambience'
 import { Closing } from '@/sections/closing/Closing'
 import { SiteFooter } from '@/sections/footer/SiteFooter'
+import { homeMainnet } from '@/config/site'
 import { NavBar } from '@/sections/header/NavBar'
 import { Hero } from '@/sections/hero/Hero'
 import { Integrate } from '@/sections/integrate/Integrate'
+import { MainnetBand } from '@/sections/mainnet/MainnetBand'
 import { VaultChecker } from '@/sections/vault-checker/VaultChecker'
 import { WhyItMatters } from '@/sections/why-it-matters/WhyItMatters'
 
@@ -16,6 +18,7 @@ export default function Home() {
       <NavBar />
       <main>
         <Hero />
+        {homeMainnet === 'section' && <MainnetBand />}
         <WhyItMatters />
         <VaultChecker />
         <Integrate />

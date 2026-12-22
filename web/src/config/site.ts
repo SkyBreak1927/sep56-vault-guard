@@ -33,6 +33,8 @@ export const siteLinks = {
   docs: optional(process.env.NEXT_PUBLIC_DOCS_URL) ?? `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/docs`,
   x: 'https://x.com/Aegis_Vault',
   youtube: 'https://www.youtube.com/@Aegis_Vault',
+  /** The own-vault form with Mainnet chosen; RunForm gives its form this id and reads the hash. */
+  checkMainnet: '#check-mainnet',
   /** Docs page: what each check does on Testnet and on Mainnet. */
   coverage: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/docs/coverage`,
   /**
@@ -81,6 +83,12 @@ export const footerNav: { title: string; links: NavLink[] }[] = [
     ],
   },
 ]
+
+/**
+ * Where the home page offers the Mainnet read-only run: 'section' (option 1, below the hero)
+ * or 'hero' (option 2). Temporary: keep one option and remove this switch after the choice.
+ */
+export const homeMainnet: 'section' | 'hero' = process.env.NEXT_PUBLIC_HOME_MAINNET === 'hero' ? 'hero' : 'section'
 
 export const primaryNav: NavLink[] = [
   { label: 'Why', href: siteLinks.whyItMatters },

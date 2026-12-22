@@ -39,7 +39,7 @@ export const gettingStarted: DocsPage = {
           "The 4 security checks are not run from the web app on Mainnet; they are shown as `NOT_APPLICABLE`. The CLI can run them on a temporary Testnet copy of the vault's code.",
         ),
         text(
-          'A simulation has limits. It does not check signatures, and it does not show how `total_assets` and `total_supply` change, because nothing is written.',
+          'A simulation has limits. It does not check signatures, and it does not show how `total_assets` and `total_supply` change, because nothing is written. The Coverage table lists every check on both networks.',
         ),
         unverified('No finished run on a Mainnet SEP-56 vault exists yet, because the project knows of none.'),
       ],

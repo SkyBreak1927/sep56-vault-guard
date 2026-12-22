@@ -23,8 +23,9 @@ export function MainnetNotice({ className = '' }: { className?: string }) {
         The four security checks are not run from this page. The CLI can run them on a temporary Testnet copy of the
         vault&apos;s code.
       </p>
+      {/* A new tab, so what was typed in the form is kept. */}
       <a
-        href={siteLinks.coverageMatrix}
+        href={siteLinks.coverage}
         target="_blank"
         rel="noreferrer"
         className="inline-flex w-fit items-center text-body-sm text-accent underline decoration-accent/40 underline-offset-4 transition-colors duration-150 ease-out hover:text-accent-hover hover:decoration-accent-hover pointer-coarse:min-h-11"

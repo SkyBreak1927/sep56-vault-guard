@@ -10,8 +10,9 @@ const PREVIEW = 4
 /** Shown before the first run: explains what appears here and previews the suite that will run. */
 export function ReportEmptyState() {
   return (
-    <div className="flex flex-col gap-space-lg rounded-lg border border-dashed border-line-strong p-space-lg lg:flex-row lg:items-center lg:gap-0 lg:p-margin">
-      <div className="flex items-center gap-space-md lg:w-sm lg:flex-none lg:pr-space-xl">
+    // One row only from xl. Between md and xl the lists get a row of their own, so check names don't wrap.
+    <div className="flex flex-col gap-space-lg rounded-lg border border-dashed border-line-strong p-space-lg md:grid md:grid-cols-2 md:gap-x-0 lg:p-margin xl:flex xl:flex-row xl:items-center xl:gap-0">
+      <div className="flex items-center gap-space-md md:pr-space-lg xl:w-sm xl:flex-none xl:pr-space-xl">
         <span className="grid size-12 flex-none place-items-center rounded-md border border-line bg-surface text-muted">
           <ShieldCheckIcon className="size-6" />
         </span>
@@ -21,12 +22,12 @@ export function ReportEmptyState() {
         </div>
       </div>
 
-      {CHECK_GROUPS.map((group) => {
+      {CHECK_GROUPS.map((group, i) => {
         const defs = CHECK_DEFS.filter((def) => def.group === group.id)
         return (
           <div
             key={group.id}
-            className="flex flex-col gap-space-sm border-t border-line pt-space-lg lg:flex-1 lg:self-stretch lg:border-t-0 lg:border-l lg:px-space-xl lg:pt-0"
+            className={`flex flex-col gap-space-sm border-t border-line pt-space-lg xl:flex-1 xl:self-stretch xl:border-t-0 xl:border-l xl:px-space-xl xl:pt-0 ${i === 0 ? 'md:pr-space-lg' : 'md:border-l md:pl-space-lg'}`}
           >
             <h4 className={fieldLabel}>
               {group.title} ({defs.length})
@@ -40,7 +41,7 @@ export function ReportEmptyState() {
         )
       })}
 
-      <div className="border-t border-line pt-space-lg lg:flex lg:items-center lg:self-stretch lg:border-t-0 lg:border-l lg:pt-0 lg:pl-space-xl">
+      <div className="border-t border-line pt-space-lg md:col-start-2 md:row-start-1 md:self-center md:justify-self-end md:border-t-0 md:pt-0 xl:flex xl:items-center xl:self-stretch xl:border-l xl:pl-space-xl">
         <SmartLink
           href={siteLinks.docs}
           className="inline-flex items-center gap-space-sm text-label-md whitespace-nowrap text-accent no-underline transition-colors duration-150 ease-out can-hover:text-accent-hover"

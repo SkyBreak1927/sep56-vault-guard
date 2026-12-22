@@ -204,6 +204,9 @@ fn mainnet_only_options_are_refused_on_testnet() {
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("--network mainnet only"), "{args:?}");
     }
+    let output = home.run(&["--skip-security-copy"], &[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--network mainnet only"));
     let output = home.run(&["--network", "mainnet"], &[]);
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("needs --vault"));

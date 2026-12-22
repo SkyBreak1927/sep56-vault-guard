@@ -346,7 +346,7 @@ function ConsentNotice({
         instead.
       </p>
       <p className="text-body-sm text-pretty text-fg">
-        This runs on Stellar Testnet only. Never enter a Mainnet vault address.
+        This runs on Stellar Testnet only. To check a Mainnet vault, choose Mainnet above.
       </p>
       <label className="flex min-h-11 cursor-pointer items-start gap-space-sm py-space-xs text-body-sm md:min-h-0 md:py-0 text-fg has-disabled:cursor-not-allowed has-disabled:opacity-60">
         <input

@@ -9,7 +9,7 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `39d1787` | Berisi PR #56–#86 (sebelum PR `sow2/read-retry` yang memuat berkas ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `65c7ba2` | Berisi PR #56–#90 (sebelum PR `sow2/web-docs-fixes` yang memuat baris ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -49,12 +49,17 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #84 | `77108c9` | D1 (`sow2/copy-funding`): biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
 | #85 | `9c776eb` | D3 (`sow2/web-mainnet`): opsi Mainnet di web dan server (`network`, `depositor`, `holder`), `mainnet_unavailable`, penolakan secret key, checksum alamat. CLI tidak berubah. |
 | #86 | `39d1787` | D3 (`sow2/docs-mainnet`): README, SECURITY.md dan `release-notes-draft.md` untuk mode Mainnet. Dokumen saja. |
-| (PR ini) | `sow2/read-retry` | D1: panggilan baca yang gagal tanpa teks diulang sekali sebagai simulasi; gagal lagi → INCONCLUSIVE `read_failed`. Transaksi tidak pernah diulang. |
+| #87 | `2a12378` | D1 (`sow2/read-retry`): panggilan baca yang gagal tanpa teks diulang sekali sebagai simulasi; gagal lagi → INCONCLUSIVE `read_failed`. Transaksi tidak pernah diulang. |
+| #88 | `11753ce` | D3: mode Mainnet di halaman `/docs` web dan di `docs/INTEGRATE.md`. |
+| #89 | `faa1132` | D3: halaman `/docs/coverage` dan perapian panel "No report yet". |
+| #90 | `65c7ba2` | D3: bagian "Vault already on Mainnet?" di beranda (Opsi 1, pilihan Pandebu, 23 Des 2026). |
+| (PR ini) | `sow2/web-docs-fixes` | D3: kode status di halaman Check API, tautan "View all 11 checks" ke `/docs/coverage`, kalimat Mainnet di kotak persetujuan Testnet, `.claude/launch.json`, handoff ini. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| Web 170 lulus, lint 0 error (3 warning lama), build lolos | CLI dan server tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/web-docs-fixes` |
 | `cargo test` 273 lulus (261 unit, 12 tes proses), 1 diabaikan; web 163, server 25, lint 0 error, build lolos | clippy hanya warning lama | 23 Des 2026, branch `sow2/read-retry` |
 | Regresi 9 fixture (JSON), before `9ea9c4e` (`cli/` sama dengan `39d1787`) | 8 identik; `demo` berbeda: `rounding_direction` INCONCLUSIVE di "after" karena transaksi `transfer` gagal tanpa teks. Tidak ada PASS↔FAIL. Ulangan 1 `demo` identik, dan run pembanding "before" juga identik (tabel di `changelog.md`): gangguan RPC Testnet | 23 Des 2026, branch `sow2/read-retry` |
 | Server 25 lulus; web 163 lulus; lint 0 error; build lolos; `cargo test` 267 lulus | CLI tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/web-mainnet` |
@@ -126,8 +131,9 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   Des) tepat sebelum run; `stellar keys fund` bisa mengisi ulang.
 - Biaya run bila kode salinan sudah diarsipkan Testnet (sekitar 7 hari).
 - Hasil Mainnet lengkap di web hanya terlihat dengan jawaban tiruan. Tautan
-  coverage matrix di web menunjuk ke `main`, jadi baru berfungsi setelah
-  `dev-sow2` masuk `main`. Halaman `/docs` web masih menulis "Testnet only".
+  cakupan di web menunjuk ke halaman `/docs/coverage` sejak #89, dan halaman
+  `/docs` memuat mode Mainnet sejak #88 (TERBUKTI, dibaca). Semua ini baru
+  tayang setelah `dev-sow2` masuk `main`.
 - Alamat Reference Vault Testnet yang dikirim dengan `network: mainnet` ditolak
   CLI sebagai usage error, sehingga server menjawab `bad_output` (dibaca, belum
   dijalankan).
@@ -152,8 +158,8 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   bertipe integer lain: aturan yang persis menolaknya (`constructor_mismatch`);
   apakah Stellar CLI sebenarnya bisa men-deploy salinannya belum dicoba.
 - Aturan lama native XLM untuk saldo kurang belum pernah cocok di run nyata.
-- `.claude/launch.json` masih menunjuk `web/serve.ps1` yang tidak ada
-  (TERBUKTI, dibaca); pakai `npm run dev` di `web/`.
+- `.claude/launch.json` menjalankan `npm run dev` di `web/` (port 3000) sejak
+  `sow2/web-docs-fixes` (TERBUKTI, dijalankan).
 
 - Baris 8–11 yang tidak dijalankan (`skipped_by_user`, `copy_not_reproducible`)
   tetap berlabel `runs_on: temporary_copy` (TERBUKTI, dibaca di `labels.rs`).
@@ -278,8 +284,7 @@ Reference tidak).
   `CA2C5X74JTABF5HD6F2SWHQYRFJIEJLV5CBELQYIH66DH5LG65LMSPZW` (Testnet,
   constructor juga butuh `admin`); diharapkan 7 PASS, 4 INCONCLUSIVE
   `constructor_mismatch`, exit 3 (TERBUKTI, 22 Des 2026).
-- `docs/INTEGRATE.md` bagian 8 masih menulis "Testnet only. There is no option
-  to point the checker at another network"; sudah usang sejak #71. Untuk PR 8.
+- `docs/INTEGRATE.md` memuat mode Mainnet sejak #88 (TERBUKTI, dibaca).
 - Fixture dan hasil yang diharapkan ada di tabel skenario `CLAUDE.md`. Celengan
   dan StellarBin dipakai untuk uji `unsupported_interface`; run ke keduanya
   berhenti di probe baca-saja.

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { SHOWCASE_VAULTS, VAULT_ADDRESS_RE } from '@/config/checks'
 import { siteLinks } from '@/config/site'
 import { looksLikeSecret, SECRET_REFUSED } from '@/lib/addressInput'
@@ -35,6 +35,23 @@ export function RunForm({ running, onRun }: RunFormProps) {
   const [secretRefused, setSecretRefused] = useState(false)
   const [network, setNetwork] = useState('testnet')
   const mainnet = network === 'mainnet'
+  // A link to #check-mainnet scrolls to this form and chooses Mainnet. The click is read too:
+  // following the same link twice changes no hash, so there is no hashchange.
+  useEffect(() => {
+    const fromHash = () => {
+      if (window.location.hash === siteLinks.checkMainnet) setNetwork('mainnet')
+    }
+    const fromClick = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest(`a[href="${siteLinks.checkMainnet}"]`)) setNetwork('mainnet')
+    }
+    fromHash()
+    window.addEventListener('hashchange', fromHash)
+    document.addEventListener('click', fromClick)
+    return () => {
+      window.removeEventListener('hashchange', fromHash)
+      document.removeEventListener('click', fromClick)
+    }
+  }, [])
   // Mainnet only: public addresses the calls are simulated from.
   const [accounts, setAccounts] = useState({ depositor: '', holder: '' })
   const [accountErrors, setAccountErrors] = useState<AccountErrors>({})
@@ -164,6 +181,7 @@ export function RunForm({ running, onRun }: RunFormProps) {
         </div>
 
         <form
+          id={siteLinks.checkMainnet.slice(1)}
           className={`${panel} scroll-reveal flex flex-col gap-space-lg p-space-lg lg:p-margin`}
           onSubmit={submit}
           noValidate

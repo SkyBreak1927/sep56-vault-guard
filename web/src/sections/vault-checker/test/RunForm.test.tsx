@@ -55,6 +55,31 @@ describe('Mainnet', () => {
     expect(screen.queryByText(/make real deposit, mint/)).toBeNull()
   })
 
+  it('is chosen by a link to #check-mainnet, also a second time', () => {
+    const link = document.createElement('a')
+    link.href = '#check-mainnet'
+    document.body.append(link)
+    const notice = () => screen.queryByRole('group', { name: 'Mainnet runs are read-only' })
+    expect(notice()).toBeNull()
+    fireEvent.click(link)
+    expect(notice()).not.toBeNull()
+    fireEvent.click(screen.getByRole('combobox', { name: /Network/ }))
+    fireEvent.click(screen.getByRole('option', { name: 'Testnet' }))
+    expect(notice()).toBeNull()
+    fireEvent.click(link)
+    expect(notice()).not.toBeNull()
+    link.remove()
+    window.location.hash = ''
+  })
+
+  it('is chosen when the page is opened at #check-mainnet', () => {
+    cleanup()
+    window.location.hash = '#check-mainnet'
+    render(<RunForm running={false} onRun={onRun} />)
+    expect(screen.queryByRole('group', { name: 'Mainnet runs are read-only' })).not.toBeNull()
+    window.location.hash = ''
+  })
+
   it('runs without accounts, and with the ones that were given', () => {
     chooseMainnet()
     type(/Contract address/, VAULT)

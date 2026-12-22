@@ -30,7 +30,7 @@ Each fixture was run with "before" and then "after", one after the other, with
 | Reverting Max | 6 PASS, 1 FAIL, 4 INCONCLUSIVE, exit 1 | 6 PASS, 1 FAIL, 4 INCONCLUSIVE, exit 1 | same | 3 | none |
 | SEP-41 Names | 10 PASS, 1 INCONCLUSIVE, exit 3 | 11 PASS, exit 0 | `access_control_probing` INCONCLUSIVE → PASS, exit 3 → 0 | 5 | none |
 
-Repeats: none were needed. No row was INCONCLUSIVE because of a failed call.
+Repeats: none were needed. No run had a temporary read or network failure. The INCONCLUSIVE rows are the known ones: the four `max_*` rows of Reverting Max, and the SEP-41 row in v0.5.0.
 
 ## What differs, and why it is accepted
 
@@ -43,9 +43,9 @@ Repeats: none were needed. No row was INCONCLUSIVE because of a failed call.
 | Reworded `detail` | see "Text" above | The wording pass (#64), approved on 16 Nov 2026 ([`design-wording.md`](design-wording.md), decision D5) |
 
 **The reworded texts were not on the list of expected differences for this
-regression.** The rule was new fields and the SEP-41 names only. The work stopped
-at the first fixture, and Pandebu accepted on 23 Dec 2026 exactly the replacements
-listed in [`scripts/text-maps/wording-pass.json`](../../scripts/text-maps/wording-pass.json),
+regression.** The rule was new fields and the SEP-41 names only. The next
+steps were held after the first fixture, and Pandebu accepted on 23 Dec 2026 exactly
+the replacements listed in [`scripts/text-maps/wording-pass.json`](../../scripts/text-maps/wording-pass.json),
 and nothing else. Example: "VULNERABLE to donation/inflation attack" is now
 "Finding in the donation scenario". A program that searches `detail` for the old
 words has to be adapted; `status` and `reason.code` are the fields to use.

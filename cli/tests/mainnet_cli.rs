@@ -223,6 +223,26 @@ fn depositor_and_holder_need_the_read_only_mode_and_a_public_key() {
 }
 
 #[test]
+fn compare_simulation_is_refused_on_mainnet_and_in_the_read_only_mode() {
+    let home = Home::new("compare");
+    let rpc = FakeRpc::start(MAINNET);
+    let file = home.0.join("compare.jsonl");
+    let file = file.to_str().unwrap();
+    let mainnet = ["--network", "mainnet", "--vault", VAULT, "--source-address", SOURCE, "--rpc-url", &rpc.url,
+        "--compare-simulation", "--compare-file", file];
+    let read_only = ["--read-only", "--compare-simulation", "--compare-file", file];
+    for args in [&mainnet[..], &read_only[..]] {
+        let output = home.run(args, &[]);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("normal Testnet run only"), "{args:?}");
+    }
+    assert!(rpc.methods().is_empty() && !std::path::Path::new(file).exists());
+    // Each flag needs the other one.
+    assert_eq!(home.run(&["--compare-simulation"], &[]).status.code(), Some(2));
+    assert_eq!(home.run(&["--compare-file", file], &[]).status.code(), Some(2));
+}
+
+#[test]
 fn a_source_address_of_a_local_identity_exits_2_with_no_rpc_request() {
     let home = Home::new("local-source");
     let rpc = FakeRpc::start(MAINNET);

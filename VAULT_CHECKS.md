@@ -41,7 +41,7 @@ Since SOW 2 (D1, PR 4 of 8). Optional on Testnet with `--read-only`; always on w
 | 5 | `redeem` | `redeem(1,000,000)` simulated from `--holder` | `simulation` | returned assets = `preview_redeem`; `max_redeem` not smaller | as 2 |
 | 6 | `convert_to_shares` | reads (simulated) | `target` | the whole check | nothing |
 | 7 | `convert_to_assets` | reads (simulated) | `target` | the whole check | nothing |
-| 8–11 | security checks | Testnet: unchanged, on a temporary copy; the target's `query_asset` and `decimals` are read with `--send=no`. Mainnet: not run in this version (NOT_APPLICABLE `security_checks_pending`); they are to run on a Testnet copy of the vault's code in a later version | `temporary_copy` | Testnet: the whole check | Mainnet: the whole check |
+| 8–11 | security checks | Testnet: unchanged, on a temporary copy; the target's `query_asset` and `decimals` are read with `--send=no`. Mainnet: on a Testnet copy of the vault's code, see below | `temporary_copy` | the whole check | Testnet: nothing. Mainnet: the instance's own state, asset and settings other than `decimals_offset` |
 
 Inputs: `--depositor <G…>` (holds the underlying asset) and `--holder <G…>` (holds vault shares). On Testnet each defaults to the public address of `alice`; on Mainnet they must be public keys that are not identities in the local key store (`mainnet_address_refused`, exit 2), and checks 1, 6 and 7 are simulated from `--source-address`.
 
@@ -49,7 +49,13 @@ New reason codes, none of them a finding about the vault:
 
 - `missing_input` (INCONCLUSIVE): `--depositor` (checks 2, 3) or `--holder` (checks 4, 5) was not given on Mainnet.
 - `insufficient_shares` (INCONCLUSIVE): the holder's share balance (`balance` on the vault, read as in the #62 balance probe) is below what the simulated `withdraw` or `redeem` needs.
-- `security_checks_pending` (NOT_APPLICABLE): checks 8–11 on Mainnet in this version.
+- `copy_not_reproducible` (INCONCLUSIVE): checks 8–11 on Mainnet; no copy of the vault's code could be made on Testnet.
+- `testnet_not_ready` (INCONCLUSIVE): checks 8–11 on Mainnet; a Testnet identity is missing or not funded, or the Testnet RPC could not be used. The other checks still run.
+- `skipped_by_user` (NOT_APPLICABLE): checks 8–11 on Mainnet with `--skip-security-copy`.
+
+### Checks 8–11 in a Mainnet run
+
+The tool reads the vault's Wasm from Mainnet, compares its sha256 with the hash the network reports, uploads the same bytes to Testnet and deploys them there with the vault's `decimals_offset` and Testnet XLM as the asset. The four checks run on those copies, and each `detail` starts with "On a Testnet copy of the Mainnet code (hash …):". The result applies to the copy, not to the Mainnet instance. A copy is made only when the constructor is exactly `(name, symbol, asset, decimals_offset)` and the underlying asset has 7 decimals. Code that is new to Testnet costs XLM for its storage (about 5,800 Testnet XLM for 40 kB on 22 Dec 2026), paid by the test account with the most XLM.
 
 A depositor with too little of the asset gets the existing `insufficient_token_balance`. Exit codes keep their meaning (0, 1, 2, 3). The Markdown report says the mode in its `Mode:` and `Scope:` lines, and the status file (`mode`, `runs_on`) and the summary file (`mode`) carry it too. Without `--read-only` on Testnet nothing changes.
 

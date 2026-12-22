@@ -9,9 +9,9 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `39d1787` | Berisi PR #56–#86. Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `39d1787` | Berisi PR #56–#86 (sebelum PR `sow2/read-retry` yang memuat berkas ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
-Branch `sow2/read-retry` (memuat berkas ini) sudah di-push tetapi **belum di-merge dan belum ada PR**: regresinya berhenti menurut aturan (bagian 4, butir pertama). Branch lokal lama yang punya commit di luar remote:
+Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
 keduanya dari sebelum SOW 2 dan dibiarkan.
 
@@ -49,13 +49,14 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #84 | `77108c9` | D1 (`sow2/copy-funding`): biaya upload salinan diukur (`copy-upload-cost.md`); identitas opsional `aegis-copy` membayar upload dan deploy; biaya diketahui sebelum upload. |
 | #85 | `9c776eb` | D3 (`sow2/web-mainnet`): opsi Mainnet di web dan server (`network`, `depositor`, `holder`), `mainnet_unavailable`, penolakan secret key, checksum alamat. CLI tidak berubah. |
 | #86 | `39d1787` | D3 (`sow2/docs-mainnet`): README, SECURITY.md dan `release-notes-draft.md` untuk mode Mainnet. Dokumen saja. |
+| (PR ini) | `sow2/read-retry` | D1: panggilan baca yang gagal tanpa teks diulang sekali sebagai simulasi; gagal lagi → INCONCLUSIVE `read_failed`. Transaksi tidak pernah diulang. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
 | `cargo test` 273 lulus (261 unit, 12 tes proses), 1 diabaikan; web 163, server 25, lint 0 error, build lolos | clippy hanya warning lama | 23 Des 2026, branch `sow2/read-retry` |
-| Regresi 9 fixture (JSON), before `9ea9c4e` (`cli/` sama dengan `39d1787`) | 8 identik; `demo` berbeda: `rounding_direction` INCONCLUSIVE di "after" karena transaksi `transfer` gagal tanpa teks. Tidak ada PASS↔FAIL. Tidak diulang | 23 Des 2026, branch `sow2/read-retry` |
+| Regresi 9 fixture (JSON), before `9ea9c4e` (`cli/` sama dengan `39d1787`) | 8 identik; `demo` berbeda: `rounding_direction` INCONCLUSIVE di "after" karena transaksi `transfer` gagal tanpa teks. Tidak ada PASS↔FAIL. Ulangan 1 `demo` identik, dan run pembanding "before" juga identik (tabel di `changelog.md`): gangguan RPC Testnet | 23 Des 2026, branch `sow2/read-retry` |
 | Server 25 lulus; web 163 lulus; lint 0 error; build lolos; `cargo test` 267 lulus | CLI tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/web-mainnet` |
 | Uji e2e server lokal, CLI asli | Testnet Reference 10 PASS 1 FAIL; Mainnet `CDXELK3C…O4IF` 200 `vault_not_supported`; tanpa env 503 `mainnet_unavailable`; input mirip secret 400 | 23 Des 2026, branch `sow2/web-mainnet` |
 | `cargo test -p sep56-vault-guard` | 267 lulus (255 unit, 12 tes proses), 1 diabaikan (dijalankan manual); clippy hanya warning lama; web 127, server 16, lint 0 error | 23 Des 2026, branch `sow2/copy-funding` |
@@ -104,10 +105,8 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 
 ## 4. Yang BELUM terbukti
 
-- **Menunggu keputusan Pandebu:** apakah `demo` boleh diulang untuk
-  `sow2/read-retry`. Aturan ulang hanya menyebut panggilan baca, sedangkan yang
-  gagal adalah transaksi `transfer`, dan branch itu mengubah kode panggilan
-  bersama. Bila run ulang identik, sisanya PR dan merge ke `dev-sow2`.
+- Penyebab pasti satu `transfer` yang gagal tanpa teks di `demo` (regresi
+  `sow2/read-retry`, sekali di "after", tidak terulang).
 - Pengulangan baca belum terlihat di run nyata. Yang tidak dicakup: baca di
   preflight dan ringkasan vault, dan simulasi `deposit`/`mint`/`withdraw`/`redeem`.
 - Run Mainnet yang lolos seluruh preflight lalu menjalankan pemeriksaan

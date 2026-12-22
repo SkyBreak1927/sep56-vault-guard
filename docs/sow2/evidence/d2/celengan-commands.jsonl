@@ -1,0 +1,11 @@
+{"seq":1,"args":["--version"],"gate":"allowed","env_removed":[]}
+{"seq":2,"args":["keys","address","alice"],"gate":"allowed","env_removed":[]}
+{"seq":3,"args":["keys","address","bob"],"gate":"allowed","env_removed":[]}
+{"seq":4,"args":["keys","address","grace"],"gate":"allowed","env_removed":[]}
+{"seq":5,"args":["keys","address","carol"],"gate":"allowed","env_removed":[]}
+{"seq":6,"args":["keys","address","dave"],"gate":"allowed","env_removed":[]}
+{"seq":7,"args":["keys","address","erin"],"gate":"allowed","env_removed":[]}
+{"seq":8,"args":["keys","address","frank"],"gate":"allowed","env_removed":[]}
+{"seq":9,"args":["network","info","--network","testnet","--output","json","--quiet"],"gate":"allowed","env_removed":[]}
+{"seq":10,"args":["contract","info","hash","--contract-id","CCM6TNVNYYFUYXDON5HAGWMBL6IWMWIOZJFUNEWDUAJAGSJE326RWD2O","--network","testnet","--quiet"],"gate":"allowed","env_removed":[]}
+{"seq":11,"args":["contract","info","interface","--contract-id","CCM6TNVNYYFUYXDON5HAGWMBL6IWMWIOZJFUNEWDUAJAGSJE326RWD2O","--network","testnet","--output","json","--quiet"],"gate":"allowed","env_removed":[]}

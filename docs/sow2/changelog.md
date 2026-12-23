@@ -4,6 +4,32 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — One queue per network, and no lasting 429 (#97)
+
+Branch `sow2/queue-mainnet-lane`, base `dev-sow2` at `2134c07`. `server/` and
+`render.yaml`; `cli/` is unchanged, so no regression run. The documents and the web
+page "Limits and queue" followed in `sow2/docs-queue`.
+
+| Item | What was done | Status |
+|---|---|---|
+| Mainnet lane | Testnet and Mainnet have a queue each, with one run at a time. Neither waits for the other. Testnet runs keep the same accounts | TERBUKTI (tests; local run) |
+| Limits | Five waiting jobs per network (before: five in total); `position` counts within the network. Unchanged: one active job per address over both networks, 5 requests a minute | TERBUKTI (tests) |
+| Lasting 429 | A job older than 10 minutes was removed while it waited or ran, but its address stayed marked as busy until a restart. Only ended jobs are removed now, and the address is released from the queue entry | TERBUKTI: with a fast clock the old code gives 404 while waiting and then 429, the new code 200 and then 202 |
+| Run that never reports back | The existing guard (310 s) now also ends its job as `timeout`; it would otherwise stay in memory | BELUM: read in the code, no test of its own |
+| `render.yaml` | `plan: free` → `plan: starter`, as in the dashboard (0.5 CPU / 512 MB) | TERBUKTI (text); effect on the service: BELUM |
+
+Local server with the real CLI, both started at once. TERBUKTI: Testnet Reference Vault
+68 s, 10 PASS, 1 FAIL (`donation_attack`); mocked Mainnet run 30 s, 7 PASS, 4
+NOT_APPLICABLE. The mock is a local proxy to the Testnet RPC; no Mainnet call was made.
+BELUM: the load of two runs on Render.
+
+Tests: server 33 passed (8 new), web 170, lint 0 errors, build works. TERBUKTI.
+
+Not done on purpose, for after the SOW 2 release: measuring on Render, a second Testnet
+slot, a lock per vault, a pool of accounts. The lock has to come before a second slot:
+three Testnet runs at the same time on one vault gave four false FAIL rows each
+(TERBUKTI, 23 Dec 2026; report outside the repo).
+
 ## 2026-12-23 — Version 0.6.0 and release preparation
 
 Branch `sow2/release-prep`, base `dev-sow2` at `9be55f4`. No tag and no release. The

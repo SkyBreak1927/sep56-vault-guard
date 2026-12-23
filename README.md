@@ -81,7 +81,7 @@ What each check asserts: [VAULT_CHECKS.md](./VAULT_CHECKS.md).
 
 Abridged from the unedited report in
 [docs/sow2/samples/reference-vault-wording-pass.md](docs/sow2/samples/reference-vault-wording-pass.md)
-(Stellar Testnet, 49 s, 16 November 2026; the CLI prints version 0.5.0). The Detail
+(Stellar Testnet, 49 s, 16 November 2026; that build still printed version 0.5.0). The Detail
 column is left out here; the full report has it. The reports in
 [docs/sample-reports/](docs/sample-reports/) are CLI 0.5.0 history and use the
 older title and headline.
@@ -170,8 +170,8 @@ network, is reported as `INCONCLUSIVE` instead.
 
 ## Mainnet read-only mode
 
-Not in the v0.5.0 binaries: [build from source](#build-from-source) until the next
-release.
+Needs version 0.6.0 or newer; it is not in the v0.5.0 binaries. To use it before the
+v0.6.0 release is published, [build from source](#build-from-source).
 
 With `--network mainnet` nothing is signed for Mainnet and nothing is sent to it.
 There is no option that changes this, and the tool never asks for a secret key.

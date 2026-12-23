@@ -291,8 +291,8 @@ Testnet tokens have no monetary value, so spending them costs nothing real.
 ## 9. A vault on Mainnet (read-only)
 
 On Mainnet the checker signs nothing and sends nothing, and it needs no secret
-key. No option changes this. It is not in the v0.5.0 binaries: build from source
-until the next release.
+key. No option changes this. It needs version 0.6.0 or newer and is not in the
+v0.5.0 binaries; before the v0.6.0 release is published, build from source.
 
 - `total_assets`, `convert_to_shares` and `convert_to_assets` are read from the
   vault.

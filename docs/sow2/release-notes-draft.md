@@ -1,7 +1,7 @@
-# Release notes (draft)
+# Release notes 0.6.0 (draft)
 
 **Draft. No tag and no release exists for this text.** It describes `dev-sow2`
-after v0.5.0. The version number, the date and the binaries are open. Each item
+after v0.5.0. The version number is 0.6.0; the date and the binaries are open. Each item
 is marked **TERBUKTI** (run or tested) or **BELUM** (not shown yet); details are
 in [`changelog.md`](changelog.md).
 
@@ -59,8 +59,17 @@ There is no record that this happened to anyone. This version removes the
   `unclassified_error`). A transaction is never sent twice. TERBUKTI (unit tests);
   BELUM seen in a real run.
 
-On the 9 Testnet fixtures the only intended difference from v0.5.0 is the SEP-41
-Names Vault, which now passes `access_control_probing`. TERBUKTI.
+On the 9 Testnet fixtures there are two intended differences from v0.5.0, besides
+the new fields. TERBUKTI, see [`regression-v050.md`](regression-v050.md):
+
+- the SEP-41 Names Vault now passes `access_control_probing` (exit code 3 → 0);
+- the text of `detail` was reworded on 3 to 5 rows per fixture (wording pass, #64).
+  Example: "VULNERABLE to donation/inflation attack" is now "Finding in the donation
+  scenario". `status`, `reason_code` and the exit codes did not change with it. All
+  replacements are in
+  [`scripts/text-maps/wording-pass.json`](../../scripts/text-maps/wording-pass.json).
+  A program that searches `detail` for the old words has to be adapted; use `status`
+  and `reason.code` instead.
 
 ## Report format
 
@@ -92,8 +101,9 @@ Names Vault, which now passes `access_control_probing`. TERBUKTI.
 
 ## Before a release (open)
 
-- Merge `dev-sow2` into `main`, choose the version number, build and test the
-  three binaries.
+- Merge `dev-sow2` into `main`, create the tag, build and test the three binaries.
+- The web docs already name v0.6.0 as the latest release. They go live with the merge
+  into `main`, so publish the release at about the same time.
 - Set `AEGIS_MAINNET_RPC_URL` on the backend, deploy the backend first and then
   the web app.
 - A read-only run on the Mainnet demo vault and on an outside builder's vault.

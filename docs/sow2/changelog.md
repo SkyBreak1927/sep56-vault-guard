@@ -4,6 +4,41 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-23 — Version 0.6.0 and release preparation
+
+Branch `sow2/release-prep`, base `dev-sow2` at `9be55f4`. No tag and no release. The
+only change under `cli/` is the version number, so no regression run.
+
+| Item | What was done | Status |
+|---|---|---|
+| Version | CLI 0.5.0 → 0.6.0 (`cli/Cargo.toml`, `Cargo.lock`), web 0.0.0 → 0.6.0, server 1.0.0 → 0.6.0 (`package.json` and `package-lock.json`). The contracts keep 0.1.0 | TERBUKTI (`--version` prints `sep56-vault-guard 0.6.0`) |
+| Texts | Version examples in the web docs, "latest: v0.6.0", and "needs 0.6.0 or newer" for the Mainnet mode in the web docs, README, INTEGRATE and SECURITY. Saved reports and history keep 0.5.0 | TERBUKTI |
+| `release-notes-draft.md` | The reworded `detail` texts (#64) are listed as an intended difference next to the SEP-41 names | TERBUKTI |
+| `.gitignore` | `web/.vitest/` | TERBUKTI |
+
+Tests: `cargo test` 273 passed (261 unit, 12 process), 1 ignored; clippy only the
+old warning; web 170, server 25, lint 0 errors, build works. TERBUKTI.
+
+## 2026-12-23 — Regression, evidence, report draft and runbook (#92 to #95)
+
+Documents and saved run output only.
+
+| PR | What was done | Status |
+|---|---|---|
+| #92 | v0.5.0 against `dev-sow2` on 9 Testnet fixtures: no PASS↔FAIL; 8 fixtures have the same statuses, codes and exit codes, the ninth is the intended SEP-41 difference; reworded `detail` texts accepted by Pandebu ([`regression-v050.md`](regression-v050.md)) | TERBUKTI |
+| #93 | Before and after per tester request ([`evidence/d2/`](evidence/d2/README.md)) and one row per commitment ([`evidence/README.md`](evidence/README.md)) | TERBUKTI; the open rows are marked BELUM there |
+| #94 | Draft of the Completion Report ([`completion-report-draft.md`](completion-report-draft.md)); not submitted | TERBUKTI |
+| #95 | Runbook for the Mainnet demo vault ([`demo-vault-mainnet-runbook.md`](demo-vault-mainnet-runbook.md)), rehearsed on Testnet | TERBUKTI on Testnet; Mainnet: BELUM |
+
+## 2026-12-23 — Mainnet section on the home page, Check API codes (#90, #91)
+
+Web and documents only; `cli/` and `server/` are unchanged.
+
+| PR | What was done | Status |
+|---|---|---|
+| #90 | Section "Vault already on Mainnet?" below the hero; its button opens the form with Mainnet chosen | TERBUKTI (tests; browser) |
+| #91 | The Check API page lists the status codes the server sends (a test compares them with `server/index.js`); "View all 11 checks" opens `/docs/coverage`; the Testnet consent box points to the Mainnet option; `.claude/launch.json` starts the web app | TERBUKTI (tests; browser) |
+
 ## 2026-12-23 — Coverage page and empty report panel in the web app (Deliverable 3)
 
 Branch `sow2/web-coverage-polish`, base `dev-sow2` at `11753ce`. `cli/` and

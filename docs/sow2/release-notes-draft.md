@@ -34,6 +34,10 @@ There is no record that this happened to anyone. This version removes the
 - **Web app**: a Mainnet option with a read-only notice, the vault summary, and a
   message for each kind of run error. An input that looks like a secret key is
   refused. TERBUKTI locally; BELUM on the live site.
+- **Backend queue per network**: a Mainnet run does not wait for a Testnet run. Each
+  network has one run at a time and up to five waiting jobs (before: five in total).
+  One address still has one active job, over both networks. TERBUKTI (server tests; a
+  Testnet run and a mocked Mainnet run at the same time, locally); BELUM on Render.
 
 ## Changed results
 
@@ -71,6 +75,14 @@ the new fields. TERBUKTI, see [`regression-v050.md`](regression-v050.md):
   A program that searches `detail` for the old words has to be adapted; use `status`
   and `reason.code` instead.
 
+## Fixed in the backend
+
+- After a wait or run of more than 10 minutes an address could get HTTP 429 for every
+  new check until the server restarted, and 404 for its job. TERBUKTI (a test that
+  fails on the old code and passes now).
+- A run that never reports back is now ended as `timeout`. Before, its job stayed
+  `processing` until it was removed. BELUM: read in the code, no test of its own.
+
 ## Report format
 
 - JSON rows gain `mode`, `spec`, `runs_on`, and on rows that are not PASS
@@ -89,6 +101,8 @@ the new fields. TERBUKTI, see [`regression-v050.md`](regression-v050.md):
   `depositor` and `holder`: see
   [`release-notes-backend.md`](release-notes-backend.md). Mainnet runs need
   `AEGIS_MAINNET_RPC_URL` on the server.
+- `render.yaml` names `plan: starter` (0.5 CPU / 512 MB), as in the dashboard; before,
+  `plan: free`.
 
 ## Limits
 

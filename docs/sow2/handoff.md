@@ -9,7 +9,7 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `9be55f4` | Berisi PR #56–#95 (sebelum PR `sow2/release-prep` yang memuat baris ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `0a0ed5c` | Berisi PR #56–#97 (sebelum PR `sow2/docs-queue` yang memuat baris ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -58,12 +58,15 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #93 | `2effeba` | D2: bukti sebelum dan sesudah (`evidence/d2/`) dan daftar bukti per komitmen (`evidence/README.md`). |
 | #94 | `0e33935` | D3: draf Completion Report (`completion-report-draft.md`), belum dikirim. |
 | #95 | `9be55f4` | D3: runbook demo vault Mainnet (`demo-vault-mainnet-runbook.md`), dilatih di Testnet. |
-| (PR ini) | `sow2/release-prep` | Versi CLI, web dan server 0.6.0; catatan rilis; `web/.vitest/` di `.gitignore`; handoff ini. Tanpa tag, tanpa rilis. |
+| #96 | `2134c07` | Versi CLI, web dan server 0.6.0; catatan rilis; `web/.vitest/` di `.gitignore`; handoff. Tanpa tag, tanpa rilis. |
+| #97 | `0a0ed5c` | Server: antrian terpisah untuk Testnet dan Mainnet (masing-masing 1 run, 5 menunggu); perbaikan IP yang terkunci 429; run yang tidak melapor ditutup sebagai `timeout`; `render.yaml` `plan: starter`. |
+| (PR ini) | `sow2/docs-queue` | Dokumen dan halaman web "Limits and queue" untuk #97. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| Server 33 lulus (8 baru), web 170 lulus, lint 0 error, build lolos; run Testnet (68 detik) dan Mainnet tiruan (30 detik) bersamaan di server lokal | CLI tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/queue-mainnet-lane` |
 | `cargo test` 273 lulus (261 unit, 12 tes proses), 1 diabaikan; web 170, server 25, lint 0 error (3 warning lama), build lolos; `--version` mencetak `sep56-vault-guard 0.6.0` | Di `cli/` hanya nomor versi yang berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/release-prep` |
 | Web 170 lulus, lint 0 error (3 warning lama), build lolos | CLI dan server tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/web-docs-fixes` |
 | `cargo test` 273 lulus (261 unit, 12 tes proses), 1 diabaikan; web 163, server 25, lint 0 error, build lolos | clippy hanya warning lama | 23 Des 2026, branch `sow2/read-retry` |
@@ -156,8 +159,11 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   `bad_output`, dan kartu dengan field "Not available", hanya lewat unit test.
 - `behavior_mismatch` dan `interface_missing` hanya lewat unit test.
 - Uji end-to-end server lokal: TERBUKTI sejak `sow2/backend-errors` (21 Des
-  2026). Antrean dengan dua klien berbeda (`queued`/`position`) tidak diuji di
-  sana; yang diuji 429 untuk alamat yang sama.
+  2026). Antrean dengan dua klien berbeda (`queued`/`position`) diuji sejak #97,
+  dengan CLI palsu (`server/test/queue.test.js`).
+- Beban satu run Testnet dan satu run Mainnet bersamaan di Render (sejak #97).
+- Run yang tidak pernah melapor dan ditutup sebagai `timeout`: dibaca di kode, tanpa
+  tes sendiri.
 - Web live di `main` dengan keluaran CLI baru.
 - Tampilan `/docs/output` di browser.
 - Constructor dengan argumen tambahan bertipe option, atau `decimals_offset`
@@ -255,6 +261,7 @@ Testnet.
 | SECURITY.md | Selesai di `sow2/docs-mainnet`, bersama README dan `release-notes-draft.md`. |
 | Video demo | Belum direncanakan. |
 | Completion Report | Draf ada sejak #94; bagian yang menunggu ditulis `[MENUNGGU: …]`. Belum dikirim. |
+| Kapasitas server setelah rilis SOW 2 | Ukur di Render, lalu slot Testnet kedua dengan kunci per vault dan kumpulan akun (keputusan Pandebu, 23 Des 2026: jangan sebelum rilis). Kunci per vault wajib lebih dulu: tiga run bersamaan pada satu vault memberi FAIL palsu (TERBUKTI). Laporan: `sep56-binaries/queue-investigation-20261224/laporan.md`, di luar repo. |
 | Rilis 0.6.0 | Versi dinaikkan di `sow2/release-prep`. Merge ke `main`, tag dan binary butuh perintah Pandebu. |
 
 ## 9. "6 reference vaults"

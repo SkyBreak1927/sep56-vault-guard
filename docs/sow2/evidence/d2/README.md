@@ -11,8 +11,8 @@ Deliverable 2 of SOW 2, one section per tester request. Every run here is on
 | `a37d906` | `48dee24e3f56be0fe0f2391536402394c2612e89c060eddfde26222039866f8a` | "before" in section 4 |
 | `cc3b437` | `91cfd834397343dc4cbfa5726709da9ed1f06310cfd21b328d52a54854672a6c` | "after" in section 4 |
 
-The builds after v0.5.0 also print "0.5.0": the version number has not been raised
-yet. Tell them apart by the SHA-256.
+The builds after v0.5.0 also print "0.5.0": the version number was raised to
+0.6.0 only after these runs. Tell them apart by the SHA-256.
 
 ## 1. Unsupported interface (Celengan, StellarBin)
 

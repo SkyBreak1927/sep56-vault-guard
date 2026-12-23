@@ -34,7 +34,7 @@ export const cli: DocsPage = {
               'path',
               'Writes a JSON snapshot that is updated as each check starts and finishes. Reporting only; it never changes a result.',
             ),
-            optional('--version', 'flag', 'Prints the version, for example `sep56-vault-guard 0.5.0`.'),
+            optional('--version', 'flag', 'Prints the version, for example `sep56-vault-guard 0.6.0`.'),
             optional('--help', 'flag', 'Prints usage.'),
           ],
           'PARAMETERS',
@@ -64,7 +64,7 @@ export const cli: DocsPage = {
         text(
           'With `--network mainnet` nothing is signed for Mainnet and nothing is sent to it. The vault is read, and `deposit`, `mint`, `withdraw` and `redeem` are simulated with `--send=no`. No option changes this, and the tool never asks for a secret key.',
         ),
-        unverified('This mode is not in the v0.5.0 binaries. Until the next release, build from source.'),
+        unverified('This mode needs CLI 0.6.0 or newer. It is not in the v0.5.0 binaries.'),
         code(
           'bash',
           'terminal',

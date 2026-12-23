@@ -9,7 +9,7 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `65c7ba2` | Berisi PR #56–#90 (sebelum PR `sow2/web-docs-fixes` yang memuat baris ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `9be55f4` | Berisi PR #56–#95 (sebelum PR `sow2/release-prep` yang memuat baris ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -53,12 +53,18 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #88 | `11753ce` | D3: mode Mainnet di halaman `/docs` web dan di `docs/INTEGRATE.md`. |
 | #89 | `faa1132` | D3: halaman `/docs/coverage` dan perapian panel "No report yet". |
 | #90 | `65c7ba2` | D3: bagian "Vault already on Mainnet?" di beranda (Opsi 1, pilihan Pandebu, 23 Des 2026). |
-| (PR ini) | `sow2/web-docs-fixes` | D3: kode status di halaman Check API, tautan "View all 11 checks" ke `/docs/coverage`, kalimat Mainnet di kotak persetujuan Testnet, `.claude/launch.json`, handoff ini. |
+| #91 | `08b2a94` | D3: kode status di halaman Check API, tautan "View all 11 checks" ke `/docs/coverage`, kalimat Mainnet di kotak persetujuan Testnet, `.claude/launch.json`, handoff. |
+| #92 | `9496ba8` | D1: regresi terhadap rilis v0.5.0 pada 9 fixture Testnet (`regression-v050.md`): tidak ada PASS↔FAIL; beda yang disengaja adalah nama SEP-41 dan teks `detail` (#64). |
+| #93 | `2effeba` | D2: bukti sebelum dan sesudah (`evidence/d2/`) dan daftar bukti per komitmen (`evidence/README.md`). |
+| #94 | `0e33935` | D3: draf Completion Report (`completion-report-draft.md`), belum dikirim. |
+| #95 | `9be55f4` | D3: runbook demo vault Mainnet (`demo-vault-mainnet-runbook.md`), dilatih di Testnet. |
+| (PR ini) | `sow2/release-prep` | Versi CLI, web dan server 0.6.0; catatan rilis; `web/.vitest/` di `.gitignore`; handoff ini. Tanpa tag, tanpa rilis. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test` 273 lulus (261 unit, 12 tes proses), 1 diabaikan; web 170, server 25, lint 0 error (3 warning lama), build lolos; `--version` mencetak `sep56-vault-guard 0.6.0` | Di `cli/` hanya nomor versi yang berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/release-prep` |
 | Web 170 lulus, lint 0 error (3 warning lama), build lolos | CLI dan server tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/web-docs-fixes` |
 | `cargo test` 273 lulus (261 unit, 12 tes proses), 1 diabaikan; web 163, server 25, lint 0 error, build lolos | clippy hanya warning lama | 23 Des 2026, branch `sow2/read-retry` |
 | Regresi 9 fixture (JSON), before `9ea9c4e` (`cli/` sama dengan `39d1787`) | 8 identik; `demo` berbeda: `rounding_direction` INCONCLUSIVE di "after" karena transaksi `transfer` gagal tanpa teks. Tidak ada PASS↔FAIL. Ulangan 1 `demo` identik, dan run pembanding "before" juga identik (tabel di `changelog.md`): gangguan RPC Testnet | 23 Des 2026, branch `sow2/read-retry` |
@@ -192,7 +198,7 @@ Testnet.
 | 5 | Selesai (#81): argumen constructor dari spec, `constructor_mismatch` INCONCLUSIVE sebelum deploy. |
 | 6 | Selesai (#82): F4, constructor, `query_asset`, `decimals` dicek sekali sebelum pemeriksaan keamanan. |
 | 7 | Selesai di `sow2/mainnet-copy`: 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |
-| 8 | Script regresi, docs, contoh laporan, matriks cakupan, bukti Mainnet. |
+| 8 | Script regresi (#62), docs (#86, #88), matriks cakupan (#79) dan regresi terhadap v0.5.0 (#92) selesai. Sisa: bukti Mainnet, menunggu demo vault. |
 
 ## 6. Sebelum `dev-sow2` masuk `main`
 
@@ -242,12 +248,14 @@ Testnet.
 |---|---|
 | Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Selesai (#78); hasil di `sim-vs-real-testnet.md`. 24 transaksi, 24 `same` (TERBUKTI, 22 Des 2026). |
 | Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web menampilkan `error_kind`, `retryable` dan `preflight` sejak `sow2/web-summary`; `notice` belum. |
-| Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code. Belum ada alamat (BELUM). |
+| Demo vault Mainnet milik proyek | Dikerjakan **Pandebu** di luar sesi Claude Code, dengan runbook dari #95. Belum ada alamat (BELUM). |
 | Web UI: opsi Mainnet, pemberitahuan baca-saja | Selesai di `sow2/web-mainnet`. Agar aktif di layanan, Pandebu perlu mengisi `AEGIS_MAINNET_RPC_URL` di Render; tanpa itu jawabannya `mainnet_unavailable`. Ringkasan vault selesai untuk Testnet di `sow2/web-summary`. |
 | Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README dan SECURITY.md menautkannya sejak `sow2/docs-mainnet`. Nomor baris di catatan kaki berlaku untuk `3ca12b6` (PR 7). |
 | Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
 | SECURITY.md | Selesai di `sow2/docs-mainnet`, bersama README dan `release-notes-draft.md`. |
-| Video demo, Completion Report | Belum direncanakan. |
+| Video demo | Belum direncanakan. |
+| Completion Report | Draf ada sejak #94; bagian yang menunggu ditulis `[MENUNGGU: …]`. Belum dikirim. |
+| Rilis 0.6.0 | Versi dinaikkan di `sow2/release-prep`. Merge ke `main`, tag dan binary butuh perintah Pandebu. |
 
 ## 9. "6 reference vaults"
 

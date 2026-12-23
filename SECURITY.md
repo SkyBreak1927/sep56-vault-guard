@@ -224,8 +224,8 @@ them.
 
 ## Mainnet read-only mode
 
-`--network mainnet` reads and simulates only. This part describes the code after
-v0.5.0; the v0.5.0 binaries have no Mainnet mode.
+`--network mainnet` reads and simulates only. This part describes version
+0.6.0; the v0.5.0 binaries have no Mainnet mode.
 
 **No signing, no sending.** Every `stellar` command passes one gate before a
 process starts (`cli/src/net.rs`). For Mainnet it lets through reads of contract
@@ -272,7 +272,8 @@ What each check covers: [coverage matrix](docs/sow2/coverage-matrix.md).
 
 ## Fixed after v0.5.0: a Testnet run could be sent to another network
 
-**Affected:** v0.5.0. The fix is in the source after v0.5.0 and in no release yet.
+**Affected:** v0.5.0. The fix is in version 0.6.0; as of 23 December 2026 that
+version is not released yet.
 
 The tool asks for `--network testnet`, but Stellar CLI lets two other inputs
 replace that network:

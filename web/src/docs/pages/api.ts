@@ -68,7 +68,7 @@ export const api: DocsPage = {
             ['`200`', '`{ "status": "processing", "checks": [...], "queued"?: true, "position"?: N }`'],
             [
               '`200`',
-              '`{ "status": "complete", "result": [...], "checks": [...], "meta": { "cli_version": "0.5.0", "cli_commit": "…" } }`',
+              '`{ "status": "complete", "result": [...], "checks": [...], "meta": { "cli_version": "0.6.0", "cli_commit": "…" } }`',
             ],
             [
               '`200`',

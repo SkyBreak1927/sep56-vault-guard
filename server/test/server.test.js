@@ -7,20 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-
-// A wrapper the server can start directly: a .cmd on Windows, a shell script
-// elsewhere. Written to a temporary folder so no executable bit is needed in git.
-function writeWrapper(dir) {
-  const fake = path.join(__dirname, 'fake-cli.js');
-  if (process.platform === 'win32') {
-    const file = path.join(dir, 'fake-cli.cmd');
-    fs.writeFileSync(file, `@"${process.execPath}" "${fake}" %*\r\n`);
-    return file;
-  }
-  const file = path.join(dir, 'fake-cli.sh');
-  fs.writeFileSync(file, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`, { mode: 0o755 });
-  return file;
-}
+const { vaultFor, writeWrapper } = require('./helpers.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-server-test-'));
 process.env.CLI_BINARY_PATH = writeWrapper(TMP);
@@ -39,15 +26,6 @@ after(() => {
   server.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 });
-
-// A contract address with a correct checksum that tells the fake CLI what to do.
-const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-function vaultFor(scenario) {
-  const text = `CA${scenario}`.padEnd(56, 'A');
-  const bits = [...text].map((c) => BASE32.indexOf(c).toString(2).padStart(5, '0')).join('');
-  const bytes = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
-  return encodeAddress('C', bytes.subarray(1, 33));
-}
 
 // Each request comes from its own client address, so the per-IP limits of one
 // test do not reach the next.

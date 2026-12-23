@@ -16,10 +16,11 @@ const CLI_BINARY = process.env.CLI_BINARY_PATH || 'sep56-vault-guard';
 const CHECK_TIMEOUT_MS = Number(process.env.CHECK_TIMEOUT_MS) || 280000;
 const JOB_MAX_AGE_MS = 10 * 60 * 1000;
 const JOB_SWEEP_INTERVAL_MS = 60 * 1000;
-// How many jobs may wait behind the one that is running. The CLI drives seven
-// shared testnet accounts, so two runs at once make the second one race the
-// first for transaction sequence numbers and report failures that say nothing
-// about the vault. One at a time is a correctness requirement, not tuning.
+// How many jobs may wait behind the one that is running, per network. The CLI
+// drives seven shared testnet accounts, so two Testnet runs at once make the
+// second one race the first for transaction sequence numbers and report
+// failures that say nothing about the vault. One Testnet run at a time is a
+// correctness requirement, not tuning.
 const QUEUE_MAX = 5;
 // If a run somehow never reports back, release the queue anyway rather than
 // stalling every job behind it. Comfortably past the CLI's own timeout, which
@@ -181,45 +182,57 @@ console.log(`Build: cli_version=${BUILD_META.cli_version} cli_commit=${BUILD_MET
 // timer below.
 const jobs = new Map();
 
-// Exactly one CLI run at a time. `running` is the jobId executing right now,
-// `queue` holds the ones waiting in arrival order, and `ipHolders` maps a
-// client IP to the one job it currently has in flight, so a single visitor
-// cannot take the whole queue.
-let running = null;
-let stallGuard = null;
-const queue = [];
+// One lane per network, each with exactly one CLI run at a time: `running` is
+// the jobId executing right now, `queue` holds the ones waiting in arrival
+// order. The lanes do not wait for each other: a Mainnet run from here signs
+// nothing and uses none of the testnet accounts. `ipHolders` maps a client IP
+// to the one job it currently has in flight, over both lanes, so a single
+// visitor cannot take a whole queue.
+const lanes = {
+  testnet: { running: null, queue: [] },
+  mainnet: { running: null, queue: [] },
+};
 const ipHolders = new Map();
 
 // Position a waiting job would be told it is in, 1-based. 0 means it is not
 // waiting — either it is running now, or it has already finished.
-function queuePosition(jobId) {
-  return queue.findIndex((entry) => entry.jobId === jobId) + 1;
+function queuePosition(lane, jobId) {
+  return lane.queue.findIndex((entry) => entry.jobId === jobId) + 1;
 }
 
-// Starts the next job if nothing is running. Called when a job is queued and
-// again every time one finishes, so the queue keeps moving on its own.
-function pump() {
-  if (running || queue.length === 0) return;
+// Starts the lane's next job if nothing is running in it. Called when a job is
+// queued and again every time one finishes, so the queue keeps moving on its
+// own.
+function pump(lane) {
+  if (lane.running || lane.queue.length === 0) return;
 
-  const next = queue.shift();
-  running = next.jobId;
+  const next = lane.queue.shift();
+  lane.running = next.jobId;
 
   let released = false;
   const release = (why) => {
     if (released) return;
     released = true;
     clearTimeout(stallGuard);
-    stallGuard = null;
-    running = null;
-    const job = jobs.get(next.jobId);
-    if (job && ipHolders.get(job.ip) === next.jobId) ipHolders.delete(job.ip);
+    lane.running = null;
+    // The address comes from the queue entry, not from `jobs`: a client must
+    // never stay locked out because its job is no longer stored.
+    if (ipHolders.get(next.ip) === next.jobId) ipHolders.delete(next.ip);
     if (why) console.log(`[${new Date().toISOString()}] [job ${next.jobId}] queue released: ${why}`);
-    pump();
+    pump(lane);
   };
 
   // The guard only fires if the run never reports back at all; a run that
   // ends -- including by its own timeout -- releases the queue itself.
-  stallGuard = setTimeout(() => release('stall guard fired'), QUEUE_STALL_GUARD_MS);
+  // Its job is ended here, because only an ended job is ever swept.
+  const stallGuard = setTimeout(() => {
+    jobs.set(next.jobId, {
+      ...jobs.get(next.jobId),
+      ...failure('timeout', 'Check timed out.'),
+      createdAt: Date.now(),
+    });
+    release('stall guard fired');
+  }, QUEUE_STALL_GUARD_MS);
   stallGuard.unref();
 
   runCheckJob(next.jobId, next, () => release(null));
@@ -228,7 +241,9 @@ function pump() {
 setInterval(() => {
   const cutoff = Date.now() - JOB_MAX_AGE_MS;
   for (const [jobId, job] of jobs) {
-    if (job.createdAt < cutoff) {
+    // A job that waits or runs is kept however old it is: its client is still
+    // polling for it.
+    if (job.status !== 'processing' && job.createdAt < cutoff) {
       jobs.delete(jobId);
       if (job.statusFilePath) {
         fsp.unlink(job.statusFilePath).catch(() => {});
@@ -330,6 +345,7 @@ function runCheckJob(jobId, request, onFinished) {
     jobs.set(jobId, {
       ...jobs.get(jobId),
       ...failure('checker_unavailable', 'Failed to start check process.'),
+      createdAt: startedAt,
     });
     finished();
     return;
@@ -525,7 +541,8 @@ app.post('/api/check', checkLimiter, (req, res) => {
     });
   }
 
-  if (queue.length >= QUEUE_MAX) {
+  const lane = lanes[network];
+  if (lane.queue.length >= QUEUE_MAX) {
     return res.status(503).json({
       error: 'The checker is busy — too many checks are already waiting. Please try again in a few minutes.',
     });
@@ -533,18 +550,17 @@ app.post('/api/check', checkLimiter, (req, res) => {
 
   const jobId = randomUUID();
   const statusFilePath = path.join(STATUS_DIR, `${jobId}.json`);
-  jobs.set(jobId, { status: 'processing', createdAt: Date.now(), statusFilePath, ip });
+  jobs.set(jobId, { status: 'processing', createdAt: Date.now(), statusFilePath, network });
   ipHolders.set(ip, jobId);
 
   // Queued rather than started directly: the CLI drives seven shared testnet
-  // accounts, so a second concurrent run races the first for transaction
-  // sequence numbers and reports failures that are about the collision, not
-  // about the vault. `pump` starts this one immediately when nothing else is
-  // running, which is the common case.
-  // A Mainnet run uses none of those accounts but waits in the same queue.
-  queue.push({ jobId, vault, network, ...accounts, statusFilePath });
-  const position = queuePosition(jobId);
-  pump();
+  // accounts, so a second concurrent Testnet run races the first for
+  // transaction sequence numbers and reports failures that are about the
+  // collision, not about the vault. `pump` starts this one immediately when
+  // nothing else is running in its lane, which is the common case.
+  lane.queue.push({ jobId, vault, network, ...accounts, statusFilePath, ip });
+  const position = queuePosition(lane, jobId);
+  pump(lane);
 
   // `status` stays 'processing' whether the job started or is waiting, so a
   // client that knows nothing about queueing behaves exactly as before. The
@@ -552,7 +568,7 @@ app.post('/api/check', checkLimiter, (req, res) => {
   // `network` tells a client that this server understood the field: an older
   // one ignores it and would run on Testnet.
   const reply = { jobId, status: 'processing', network };
-  if (running !== jobId) {
+  if (lane.running !== jobId) {
     reply.queued = true;
     reply.position = position;
   }
@@ -577,7 +593,7 @@ app.get('/api/check/:jobId', async (req, res) => {
     if (checks) body.checks = checks;
     // A job that has not started yet says so alongside the unchanged
     // 'processing' status, so an older client simply keeps polling.
-    const position = queuePosition(req.params.jobId);
+    const position = queuePosition(lanes[job.network], req.params.jobId);
     if (position > 0) {
       body.queued = true;
       body.position = position;

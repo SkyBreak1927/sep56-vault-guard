@@ -41,7 +41,8 @@ export const gettingStarted: DocsPage = {
         text(
           'A simulation has limits. It does not check signatures, and it does not show how `total_assets` and `total_supply` change, because nothing is written. The Coverage table lists every check on both networks.',
         ),
-        unverified('No finished run on a Mainnet SEP-56 vault exists yet, because the project knows of none.'),
+        verified("One Mainnet vault has been checked to the end: the project's own demo vault, on 31 December 2026, from the CLI (10 PASS, 1 FAIL)."),
+        unverified('No Mainnet vault of another team has been checked yet.'),
       ],
     },
     {

@@ -11,7 +11,7 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `3716e5d` | Berisi PR #56–#98 (sebelum PR `sow2/mainnet-demo-evidence` yang memuat baris ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `ccf4ee0` | Berisi PR #56–#99 (sebelum PR `sow2/release-fixes` yang memuat baris ini; dibaca 31 Des 2026). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -63,7 +63,8 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #96 | `2134c07` | Versi CLI, web dan server 0.6.0; catatan rilis; `web/.vitest/` di `.gitignore`; handoff. Tanpa tag, tanpa rilis. |
 | #97 | `0a0ed5c` | Server: antrian terpisah untuk Testnet dan Mainnet (masing-masing 1 run, 5 menunggu); perbaikan IP yang terkunci 429; run yang tidak melapor ditutup sebagai `timeout`; `render.yaml` `plan: starter`. |
 | #98 | `3716e5d` | Dokumen dan halaman web "Limits and queue" untuk #97. |
-| (PR ini) | `sow2/mainnet-demo-evidence` | D1/D3: bukti run baca-saja pada demo vault Mainnet (`evidence/mainnet-demo/`), 31 Des 2026. Dokumen saja. |
+| #99 | `ccf4ee0` | D1/D3: bukti run baca-saja pada demo vault Mainnet (`evidence/mainnet-demo/`), 31 Des 2026. Dokumen saja. |
+| (PR ini) | `sow2/release-fixes` | Koreksi klaim run Mainnet di dokumen dan web, teks halaman rilis (`release-notes-0.6.0.md`), Next.js 16.4.6 dan `body-parser` 1.20.9. |
 
 ## 3. Tes (TERBUKTI)
 

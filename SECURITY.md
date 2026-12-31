@@ -265,15 +265,16 @@ program, or a local server:
   the four security checks says nothing about the vault's current state, its
   administrators or its asset.
 - **Events are not checked**, as in every mode.
-- **Not run to the end on Mainnet yet.** No SEP-56 vault on Mainnet is known to
-  the project. Real runs so far stopped at the interface check.
+- **Run to the end on one Mainnet vault only.** That is the project's own demo vault,
+  on 31 December 2026: 10 PASS, 1 FAIL (`donation_attack`), and no transaction from the
+  demo accounts during the run ([evidence](docs/sow2/evidence/mainnet-demo/README.md)).
+  No Mainnet vault of another team has been checked yet.
 
 What each check covers: [coverage matrix](docs/sow2/coverage-matrix.md).
 
 ## Fixed after v0.5.0: a Testnet run could be sent to another network
 
-**Affected:** v0.5.0. The fix is in version 0.6.0; as of 23 December 2026 that
-version is not released yet.
+**Affected:** v0.5.0. The fix is in version 0.6.0 and newer.
 
 The tool asks for `--network testnet`, but Stellar CLI lets two other inputs
 replace that network:

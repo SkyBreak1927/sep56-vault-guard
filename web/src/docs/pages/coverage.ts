@@ -71,7 +71,8 @@ export const coverage: DocsPage = {
           'The `max_*` functions are checked only as a lower bound.',
         ),
         verified('On Testnet, simulated and real results were equal for 24 of 24 transactions on 6 vaults. That says nothing about Mainnet.'),
-        unverified('No finished run on a Mainnet SEP-56 vault exists yet, because the project knows of none.'),
+        verified("One Mainnet vault has been checked to the end: the project's own demo vault, on 31 December 2026, from the CLI (10 PASS, 1 FAIL)."),
+        unverified('No Mainnet vault of another team has been checked yet.'),
         text(
           'A result describes the scenarios that were run. It is not a statement that a vault is safe or correct. The full matrix with links to the code is `docs/sow2/coverage-matrix.md` in the repository.',
         ),

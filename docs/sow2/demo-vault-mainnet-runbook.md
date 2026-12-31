@@ -217,7 +217,7 @@ selesai.
 PC-A memakai build `dev-sow2`; binary v0.5.0 tidak punya mode Mainnet.
 
 ```bat
-cd /d C:\Users\gregl\Documents\sep56-vault-guard
+cd /d [folder repo sep56-vault-guard]
 cargo build --release -p sep56-vault-guard
 mkdir demo-run
 set AEGIS_MAINNET_RPC_URL=[URL RPC Mainnet Anda]

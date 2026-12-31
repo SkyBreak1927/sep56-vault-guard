@@ -4,6 +4,19 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-31 — Corrections before the 0.6.0 release
+
+Branch `sow2/release-fixes`, base `dev-sow2` at `ccf4ee0`. Texts and dependencies;
+`cli/` is unchanged, so no regression run belongs to this branch.
+
+| Item | What was done | Status |
+|---|---|---|
+| Mainnet claim | "No finished run on a Mainnet SEP-56 vault exists yet" was no longer true after the demo vault run. Corrected in README, SECURITY, INTEGRATE, the coverage matrix, the release notes and two web docs pages. They now name the one vault and say that no vault of another team was checked | TERBUKTI |
+| Release page text | [`release-notes-0.6.0.md`](release-notes-0.6.0.md) | Not published |
+| Next.js | 16.3.8 to 16.4.6 (published advisories, two of them critical; the affected features are not used by this site) | TERBUKTI (tests, build) |
+| `body-parser` | 1.20.8 to 1.20.9 (advisory GHSA-27r3-jxmh-p828) | TERBUKTI (tests) |
+| Regression for the release | 9 fixtures, v0.5.0 against a build of `ccf4ee0`: all as expected, no PASS↔FAIL. Two v0.5.0 runs had one temporary INCONCLUSIVE each; both pairs were clean when repeated once | TERBUKTI |
+
 ## 2026-12-31 — Read-only run on the Mainnet demo vault
 
 Branch `sow2/mainnet-demo-evidence`, base `dev-sow2` at `3716e5d`. Documents and saved

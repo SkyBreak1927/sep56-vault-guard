@@ -90,9 +90,10 @@ Automated tests that show it:
 | `an_upload_or_deploy_for_mainnet_is_refused_before_it_is_run` [^e6] | The same upload and deploys pointed at Mainnet are refused |
 | `no_process_is_started_outside_run_stellar` [^e4] | No code path starts a process without passing the gate |
 
-These tests use a recorded stand-in for the `stellar` program. A real read-only
-run past preflight on a Mainnet SEP-56 vault is pending: no such vault is known
-to the project yet.
+These tests use a recorded stand-in for the `stellar` program. One real
+read-only run to the end was made on Mainnet, on the project's own demo vault on
+31 December 2026 ([evidence](evidence/mainnet-demo/README.md)). A run on a Mainnet
+vault of another team is pending.
 
 Limits of the simulated checks (2 to 5):
 

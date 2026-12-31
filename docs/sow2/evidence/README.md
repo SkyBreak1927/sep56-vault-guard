@@ -1,7 +1,7 @@
 # SOW 2 evidence list
 
 One row per commitment in [`commitments.md`](../commitments.md), as of 23 Dec
-2026. **ADA** = the evidence exists in this repository (or at the named place) and
+2026; the rows on the Mainnet demo vault are of 31 Dec 2026. **ADA** = the evidence exists in this repository (or at the named place) and
 was produced by a run, a test or a reading that is named there. **BELUM** = it does
 not exist yet. Nothing here is on `main` or in a release.
 
@@ -12,14 +12,15 @@ not exist yet. Nothing here is on `main` or in a release.
 | Every Mainnet call is a read or a simulation with `--send=no`; nothing signed or sent; no flag enables a state-changing call | ADA | Tests listed in [`coverage-matrix.md`](../coverage-matrix.md), "What read-only means" |
 | Automated test that the Mainnet path never signs or submits | ADA | `mainnet_read_only_checks_never_sign_or_submit` (`cli/src/main.rs`), `mainnet_path_never_signs_or_submits_a_transaction` (`cli/src/preflight.rs`) |
 | RPC URL and passphrase are settings, no built-in endpoint | ADA | `--rpc-url`, `AEGIS_MAINNET_RPC_URL`, `--network-passphrase`; `cli/tests/mainnet_cli.rs` |
-| Vault summary from read functions | ADA on Testnet | [`changelog.md`](../changelog.md), 21 Dec 2026. On Mainnet: BELUM |
+| Vault summary from read functions | ADA | Testnet: [`changelog.md`](../changelog.md), 21 Dec 2026. Mainnet: [`mainnet-demo/`](mainnet-demo/README.md), section 3 |
 | Coverage matrix of the 11 checks | ADA | [`coverage-matrix.md`](../coverage-matrix.md) |
 | Fixtures give the same results as v0.5.0 | ADA | [`regression-v050.md`](../regression-v050.md), files in [`regress-v050/`](regress-v050/). Two intended differences: SEP-41 names, and the approved text changes |
 | Simulated and real results on the 6 reference vaults | ADA | [`sim-vs-real-testnet.md`](../sim-vs-real-testnet.md): 24 of 24 equal |
-| Simulated `deposit`, `mint`, `withdraw`, `redeem` | ADA on Testnet | `--read-only` on 9 fixtures, [`changelog.md`](../changelog.md), 21 Dec 2026. On a Mainnet vault: BELUM |
-| Security checks on a Testnet copy of the Mainnet Wasm | ADA in parts | [`copy-upload-cost.md`](../copy-upload-cost.md), [`changelog.md`](../changelog.md), 22 and 23 Dec 2026. The whole path from a Mainnet vault: BELUM |
-| Full read-only run on the Mainnet demo vault, with its summary | BELUM | Needs the demo vault. Steps: [`demo-vault-mainnet-runbook.md`](../demo-vault-mainnet-runbook.md) |
-| Recording of that run, and the account history that shows no transaction | BELUM | As above |
+| Simulated `deposit`, `mint`, `withdraw`, `redeem` | ADA | `--read-only` on 9 Testnet fixtures, [`changelog.md`](../changelog.md), 21 Dec 2026. On the Mainnet demo vault: [`mainnet-demo/`](mainnet-demo/README.md) |
+| Security checks on a Testnet copy of the Mainnet Wasm | ADA | The whole path from the Mainnet demo vault: [`mainnet-demo/`](mainnet-demo/README.md). An upload of new code: [`copy-upload-cost.md`](../copy-upload-cost.md) |
+| Full read-only run on the Mainnet demo vault, with its summary | ADA | [`mainnet-demo/`](mainnet-demo/README.md): 10 PASS, 1 FAIL (`donation_attack`), exit code 1, 31 Dec 2026 |
+| Account history that shows no transaction during the run | ADA | [`mainnet-demo/`](mainnet-demo/README.md), section 4; 34 of 34 Mainnet `invoke` with `--send=no` |
+| Recording of a run on that vault | BELUM | Place for the link: [`mainnet-demo/`](mainnet-demo/README.md), section 7 |
 
 ## Deliverable 2: report clarity and check reliability
 
@@ -45,9 +46,9 @@ not exist yet. Nothing here is on `main` or in a release.
 | Public coverage matrix | ADA on `dev-sow2` | [`coverage-matrix.md`](../coverage-matrix.md) and the page `/docs/coverage` (#89). On `main`: BELUM |
 | README and SECURITY.md updated | ADA on `dev-sow2` | #86. On `main`: BELUM |
 | Read-only run on a custom-token vault | ADA on Testnet | Blind Vault with `--read-only`, [`changelog.md`](../changelog.md), 21 Dec 2026: 9 PASS, 1 FAIL, 1 INCONCLUSIVE (short balance). On Mainnet: BELUM |
-| Mainnet demo vault owned by the project, with its address | BELUM | To be deployed by Pandebu |
+| Mainnet demo vault owned by the project, with its address | ADA | `CA43MY6NHRSBVIDGXA3SAHJB5AZXVE5WUT5LAFTIIFEXZDAAGRD4QLUB`, deployed by Pandebu on 31 Dec 2026; for the demo only, not for public deposits. [`mainnet-demo/`](mainnet-demo/README.md) |
 | Read-only run on an outside builder's Mainnet vault, with the owner's agreement | BELUM | No vault or owner yet |
-| Demo video of a read-only Mainnet run | BELUM | Needs the demo vault |
+| Demo video of a read-only Mainnet run | BELUM | The vault is there; the video is not |
 | Live web UI with the Mainnet option | BELUM | Needs `dev-sow2` on `main`, and `AEGIS_MAINNET_RPC_URL` on the backend |
 | Release with the new CLI | BELUM | No tag; draft text in [`release-notes-draft.md`](../release-notes-draft.md) |
 | Completion Report | BELUM | Not submitted. Draft: [`completion-report-draft.md`](../completion-report-draft.md) |

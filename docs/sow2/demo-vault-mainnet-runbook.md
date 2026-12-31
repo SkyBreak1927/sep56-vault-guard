@@ -1,9 +1,9 @@
 # Runbook: demo vault Mainnet
 
-Untuk **Pandebu**, dijalankan sendiri di Windows `cmd`. Claude Code tidak
-menjalankan satu pun langkah ini ke Mainnet. Bagian A sampai E membuat transaksi
-Mainnet dengan XLM sungguhan. Bagian F dan G (Aegis) hanya membaca dan
-mensimulasikan; tidak ada transaksi Mainnet.
+Untuk **Pandebu**, dijalankan sendiri di Windows `cmd`. Bagian A sampai E
+membuat transaksi Mainnet dengan XLM sungguhan; Claude Code tidak menjalankannya.
+Bagian F dan G (Aegis) hanya membaca dan mensimulasikan, tanpa transaksi Mainnet;
+pada 31 Des 2026 keduanya dijalankan lewat Claude Code atas permintaan Pandebu.
 
 **TERBUKTI** = perintah dengan bentuk yang sama sudah dijalankan di Testnet pada 23
 Des 2026 dengan Stellar CLI 28.0.0. **BELUM** = belum pernah dijalankan.
@@ -14,8 +14,25 @@ uji sebagai deployer, holder, dan depositor, dan dengan `--read-only` sebagai ga
 `--network mainnet`. Hasil: 10 PASS, 1 FAIL (`donation_attack`), exit code 1, dan
 `sequence` akun itu sama sebelum dan sesudah run. Upload dilewati CLI karena kodenya
 sudah ada di Testnet. Filter log di bagian G juga diuji
-pada log dengan pelanggaran buatan, dan menemukannya. Seluruh langkah di Mainnet:
-BELUM.
+pada log dengan pelanggaran buatan, dan menemukannya.
+
+## Pelaksanaan di Mainnet, 31 Des 2026
+
+Vault sudah di-deploy dan run Aegis sudah selesai: 10 PASS, 1 FAIL
+(`donation_attack`), exit code 1, tanpa transaksi dari ketiga akun demo selama run.
+TERBUKTI. Bukti dan alamatnya: [`evidence/mainnet-demo/`](evidence/mainnet-demo/README.md).
+Rekaman video: **BELUM**.
+
+Yang berbeda dari runbook ini:
+
+- **Satu PC, bukan dua.** Kunci demo ada di PC yang sama dengan Aegis, di penyimpanan
+  kunci terpisah yang tidak diberikan kepada Aegis. Karena itu Aegis tidak mengenali
+  alamat demo sebagai identitas lokal dan tidak menolaknya. Pemisahan ini lebih lemah
+  daripada dua PC; dua PC tetap yang dianjurkan.
+- Bagian A sampai E dijalankan Pandebu dengan skrip di luar repo, bukan dengan
+  perintah yang tertulis di sini.
+- Aegis dijalankan dua kali (JSON, lalu Markdown), dan riwayat `demo-deployer` juga
+  dibandingkan.
 
 ## Aturan
 
@@ -25,6 +42,11 @@ BELUM.
 - **Jangan catat atau kirim** kunci rahasia atau frasa pemulihan ke repo, chat,
   tangkapan layar, atau log. Yang dicatat hanya alamat publik (`G…`, `C…`) dan
   hash transaksi.
+- **Awas address poisoning.** Pada 31 Des 2026, tidak sampai satu menit setelah
+  `demo-holder` dan `demo-depositor` dibuat, tiga akun luar mengirim 0,0001 XLM ke akun demo. Awalan dan akhiran
+  alamat pengirimnya meniru alamat demo. Jangan pernah menyalin alamat dari riwayat
+  transaksi atau penjelajah blok. Ambil dari catatan alamat Anda sendiri, dan cocokkan
+  seluruh hurufnya, bukan hanya awal dan akhirnya. Jangan membalas kiriman itu.
 - **Jangan isi** tujuh akun uji (`alice` … `grace`) atau `aegis-copy` di Mainnet.
 - Isi XLM secukupnya. Vault ini kode referensi: `donation_attack` FAIL pada kode
   yang sama di Testnet. Jangan simpan dana lain di dalamnya dan jangan ajak orang
@@ -115,14 +137,15 @@ set ASSET=CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA
 
 ## C. Perkiraan biaya, lalu upload
 
-**Biaya Mainnet: BELUM diketahui.** Tidak bisa dihitung tanpa menghubungi Mainnet,
-karena sewa penyimpanan mengikuti ukuran state jaringan. Pegangan yang ada:
+Biaya Mainnet di tabel ini dibayar pada 31 Des 2026 dan cocok dengan Horizon
+(TERBUKTI). Biaya lain kali bisa berbeda, karena sewa penyimpanan mengikuti ukuran
+state jaringan.
 
 | Langkah | Terukur di Testnet | Mainnet |
 |---|---|---|
-| Upload Wasm 40 kB | 7.702 XLM Testnet pada 22 Des 2026, saat tarif sewa Testnet sekitar 356 kali normal. Pada tarif di ukuran target: sekitar 22 XLM (dihitung, tidak dijalankan). Lihat [`copy-upload-cost.md`](copy-upload-cost.md) | BELUM |
-| Deploy dari hash | 0,0041 XLM pada 23 Des 2026 | BELUM |
-| `deposit` pertama | 0,0126 XLM pada 23 Des 2026 | BELUM |
+| Upload Wasm 40 kB | 7.702 XLM Testnet pada 22 Des 2026, saat tarif sewa Testnet sekitar 356 kali normal. Pada tarif di ukuran target: sekitar 22 XLM (dihitung, tidak dijalankan). Lihat [`copy-upload-cost.md`](copy-upload-cost.md) | 37,1033805 XLM |
+| Deploy dari hash | 0,0041 XLM pada 23 Des 2026 | 0,0612154 XLM |
+| `deposit` pertama | 0,0126 XLM pada 23 Des 2026 | 0,0720201 XLM |
 
 Karena itu, simulasikan upload dulu. Ini tidak mengirim apa pun:
 
@@ -230,7 +253,8 @@ Testnet di PC-A. Kode vault ini sudah ada di Testnet, jadi upload salinannya mur
 selama kode itu belum diarsipkan. Untuk melewatinya, tambahkan
 `--skip-security-copy`.
 
-Yang diharapkan, dari hasil Testnet dengan kode yang sama (di Mainnet BELUM):
+Yang diharapkan. Baris pertama TERBUKTI di Mainnet pada 31 Des 2026; baris kedua
+dari hasil Testnet dengan kode yang sama (di Mainnet BELUM):
 
 | Cara | Hasil | Exit code |
 |---|---|---|
@@ -289,13 +313,14 @@ run. Bukti bahwa alatnya memang tidak bisa mengirim ada di tes otomatis
 
 | Isi | Nilai |
 |---|---|
-| Tanggal dan jam run (UTC) | |
-| Alamat vault (`C…`) | |
-| Alamat publik deployer, holder, depositor (`G…`) | |
-| Hash transaksi upload, deploy, deposit | |
-| Biaya upload, deploy, deposit (XLM) | |
-| Commit dan SHA-256 binary Aegis | |
-| Exit code dan jumlah PASS / FAIL / INCONCLUSIVE / NOT_APPLICABLE | |
+| Tanggal dan jam run (UTC) | 31 Des 2026, 14:49:57 sampai 14:52:57 |
+| Alamat vault (`C…`) | `CA43MY6NHRSBVIDGXA3SAHJB5AZXVE5WUT5LAFTIIFEXZDAAGRD4QLUB` |
+| Alamat publik deployer, holder, depositor (`G…`) | [`evidence/mainnet-demo/`](evidence/mainnet-demo/README.md), bagian 1 |
+| Hash transaksi upload, deploy, deposit | Sama, bagian 1 |
+| Biaya upload, deploy, deposit (XLM) | 37,1033805; 0,0612154; 0,0720201 |
+| Commit dan SHA-256 binary Aegis | `3716e5d`; `306b3a513607ed97beffd078fb55074824c595c7b51aaab6a9ee776252be67f4` |
+| Exit code dan jumlah PASS / FAIL / INCONCLUSIVE / NOT_APPLICABLE | 1; 10 / 1 / 0 / 0 |
+| Rekaman video (tautan, tanggal) | BELUM |
 
 Biaya sebenarnya bisa dibaca dari PC-B:
 

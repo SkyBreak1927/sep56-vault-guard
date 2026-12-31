@@ -1,0 +1,22 @@
+{
+  "vault": "CA43MY6NHRSBVIDGXA3SAHJB5AZXVE5WUT5LAFTIIFEXZDAAGRD4QLUB",
+  "network": "mainnet",
+  "mode": "mainnet_read_only",
+  "underlying_asset": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+  "asset_symbol": "native",
+  "asset_decimals": 7,
+  "vault_decimals": 7,
+  "total_assets": {
+    "raw": "10000000",
+    "formatted": "1.0000000"
+  },
+  "total_supply": {
+    "raw": "10000000",
+    "formatted": "1.0000000"
+  },
+  "share_price": {
+    "raw": "10000000",
+    "formatted": "1.0000000"
+  },
+  "unavailable": {}
+}

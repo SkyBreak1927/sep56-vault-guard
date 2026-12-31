@@ -4,6 +4,20 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2026-12-31 — Read-only run on the Mainnet demo vault
+
+Branch `sow2/mainnet-demo-evidence`, base `dev-sow2` at `3716e5d`. Documents and saved
+run output only; `cli/`, `server/` and `web/` are unchanged.
+
+| Item | What was done | Status |
+|---|---|---|
+| Demo vault | Deployed by Pandebu: `CA43MY6NHRSBVIDGXA3SAHJB5AZXVE5WUT5LAFTIIFEXZDAAGRD4QLUB`. For the demo only, not for public deposits | TERBUKTI |
+| Run with 0.6.0 | 10 PASS, 1 FAIL (`donation_attack`, the known finding), exit code 1. Checks 1 to 7 on Mainnet, 8 to 11 on a Testnet copy | TERBUKTI |
+| No Mainnet transaction | 34 of 34 Mainnet `invoke` with `--send=no`; the history of the three demo accounts is the same before and after | TERBUKTI |
+| Recording | Not in the repository yet | BELUM |
+
+Evidence and its limits: [`evidence/mainnet-demo/`](evidence/mainnet-demo/README.md).
+
 ## 2026-12-23 — One queue per network, and no lasting 429 (#97)
 
 Branch `sow2/queue-mainnet-lane`, base `dev-sow2` at `2134c07`. `server/` and

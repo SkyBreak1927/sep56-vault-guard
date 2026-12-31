@@ -99,5 +99,7 @@ Which check needs which balance: `custom-token-results.md`, section 3.
 
 ## Not shown
 
-- Any of this on Mainnet: BELUM.
+- On Mainnet, the labels of section 2 and `reason` are shown by the run on the demo
+  vault, 31 Dec 2026: [`mainnet-demo/`](../mainnet-demo/README.md). Sections 1, 4 and 5
+  on a Mainnet contract: not shown here (BELUM). Section 3 always runs on Testnet.
 - A run of the current build by Lumbung, Feng, Celengan or StellarBin: BELUM.

@@ -106,7 +106,8 @@ Honest state of testing:
   [Windows](#windows)).
 - **Linux x86_64:** built and glibc-checked in CI (highest symbol 2.34), but not
   run by the maintainer.
-- **macOS universal:** built on the CI runner `macos-14`, where the binary was
+- **macOS universal:** built on the CI runner `macos-15` (up to v0.5.0:
+  `macos-14`), where the binary was
   checked to contain both architectures, to link only system libraries, to carry
   a valid ad-hoc signature, and to pass a smoke test: `--help` exits 0, and
   `--vault <address> --output json` without `stellar` on `PATH` exits 2 with the

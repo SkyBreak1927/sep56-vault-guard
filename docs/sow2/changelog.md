@@ -15,7 +15,7 @@ Branch `sow2/release-fixes`, base `dev-sow2` at `ccf4ee0`. Texts, dependencies a
 | Release page text | [`release-notes-0.6.0.md`](release-notes-0.6.0.md) | Not published |
 | Next.js | 16.3.8 to 16.4.6 (published advisories, two of them critical; the affected features are not used by this site) | TERBUKTI (tests, build) |
 | `body-parser` | 1.20.8 to 1.20.9 (advisory GHSA-27r3-jxmh-p828) | TERBUKTI (tests) |
-| Release workflow | The macOS job runs on `macos-15`. GitHub retired `macos-14` on 2 Nov 2026, so a tag would not have produced a draft release | See PR #100 for the test run |
+| Release workflow | The macOS job runs on `macos-15`. GitHub retired `macos-14` on 2 Nov 2026, so a tag would not have produced a draft release. Run without a tag: Windows, Linux and macOS built, macOS smoke test passed, no release made ([run](https://github.com/SkyBreak1927/sep56-vault-guard/actions/runs/53005359950)). The first macOS attempt was cancelled after 15 minutes because GitHub had no free macOS machine; the second passed | TERBUKTI |
 | Regression for the release | 9 fixtures, v0.5.0 against a build of `ccf4ee0`: all as expected, no PASS↔FAIL. Two v0.5.0 runs had one temporary INCONCLUSIVE each; both pairs were clean when repeated once | TERBUKTI |
 
 ## 2026-12-31 — Read-only run on the Mainnet demo vault

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CHECK_DEFS, CHECK_STATUSES, FINAL_STATUSES, type CheckGroup, type CheckStatus } from '@/config/checks'
 import { getJob, startCheck, type ApiCheck, type ApiLegacyResult, type CheckerApiError } from '@/services/api'
-import type { CheckRun } from './types'
+import type { CheckRun, RunWaiting } from './types'
 
 const initialRun: CheckRun = {
   phase: 'idle',
@@ -15,10 +15,13 @@ const initialRun: CheckRun = {
 }
 
 const POLL_INTERVAL_MS = 5000
-/** ~12.5 minutes: past the backend's own timeout plus a long queue ahead of this one. */
+/** ~12.5 minutes, well past the backend's own timeout. Polls while the run waits in the queue do not count. */
 const MAX_POLLS = 150
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The message and the `waiting` field of a run that is still in the queue. */
+const inQueue = (waiting: RunWaiting) => ({ waiting, message: `Waiting in queue — position ${waiting.position}` })
 
 const isCheckGroup = (value: unknown): value is CheckGroup => value === 'conformance' || value === 'security'
 
@@ -89,7 +92,7 @@ export function useCheckRun() {
     const [vault, options] = args
     const token = ++runToken.current
     const stale = () => token !== runToken.current
-    const fail = (message: string) => setRun((r) => ({ ...r, phase: 'error', message, completedAt: Date.now() }))
+    const fail = (message: string) => setRun((r) => ({ ...r, phase: 'error', waiting: undefined, message, completedAt: Date.now() }))
 
     setRun({ ...initialRun, phase: 'running', vault, network: options?.network ?? 'testnet', message: 'Starting checks… this can take about a minute or longer.', startedAt: Date.now() })
 
@@ -98,16 +101,19 @@ export function useCheckRun() {
       const started = await startCheck(...args)
       jobId = started.jobId
       if (stale()) return
-      if (started.position) setRun((r) => ({ ...r, message: `Waiting in queue — position ${started.position}` }))
+      const { position, waitReason: reason, joined } = started
+      // The clocks of the server and this browser may differ; a start in the future would be wrong either way.
+      if (joined) setRun((r) => ({ ...r, joined, startedAt: Math.min(joined.startedAt ?? Infinity, r.startedAt ?? Date.now()) }))
+      if (position) setRun((r) => ({ ...r, ...inQueue({ position, reason }) }))
     } catch (err) {
       if (stale()) return
-      const { message, kind } = err as CheckerApiError
-      if (kind) setRun((r) => ({ ...r, error: { kind, retryable: false } }))
+      const { message, kind, retryable = false } = err as CheckerApiError
+      if (kind) setRun((r) => ({ ...r, error: { kind, retryable } }))
       fail(message)
       return
     }
 
-    for (let poll = 0; poll < MAX_POLLS; poll++) {
+    for (let poll = 0; poll < MAX_POLLS; ) {
       let job
       try {
         job = await getJob(jobId)
@@ -118,8 +124,11 @@ export function useCheckRun() {
       if (stale()) return
 
       if (job.status === 'processing') {
-        const message = job.queued ? `Waiting in queue — position ${job.position}` : 'Processing… this can take about a minute or longer.'
-        setRun((r) => ({ ...r, message, checks: job.checks ? applyChecks(r.checks, job.checks) : r.checks }))
+        const progress = job.queued && job.position
+          ? inQueue({ position: job.position, reason: job.wait_reason })
+          : { waiting: undefined, message: 'Processing… this can take about a minute or longer.' }
+        if (!progress.waiting) poll++
+        setRun((r) => ({ ...r, ...progress, checks: job.checks ? applyChecks(r.checks, job.checks) : r.checks }))
         await sleep(POLL_INTERVAL_MS)
         if (stale()) return
         continue
@@ -131,6 +140,7 @@ export function useCheckRun() {
         setRun((r) => ({
           ...r,
           phase: 'done',
+          waiting: undefined,
           message: 'Done.',
           completedAt: Date.now(),
           checks: applyResultRows(applyChecks(r.checks, checks), job.result ?? []),

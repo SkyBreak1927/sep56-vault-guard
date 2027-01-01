@@ -6,63 +6,14 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
-const { vaultFor, writeWrapper } = require('./helpers.js');
+const { sleep, serverWith, writeWrapper } = require('./helpers.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-queue-test-'));
-let cli;
+let withServer;
 before(() => {
-  cli = writeWrapper(TMP);
+  withServer = serverWith(writeWrapper(TMP));
 });
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Runs `fn` with a server; `scale` makes its clock run that much faster. */
-async function withServer({ timeoutMs, scale }, fn) {
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  const preload = scale ? ['-r', path.join(__dirname, 'fast-clock.js')] : [];
-  const child = spawn(process.execPath, [...preload, path.join(__dirname, '..', 'index.js')], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      CLI_BINARY_PATH: cli,
-      CHECK_TIMEOUT_MS: String(timeoutMs),
-      AEGIS_MAINNET_RPC_URL: 'https://rpc.example.test',
-      TEST_CLOCK_SCALE: String(scale || 1),
-    },
-    stdio: 'ignore',
-  });
-  const base = `http://127.0.0.1:${port}`;
-  const get = async (jobId) => {
-    const res = await fetch(`${base}/api/check/${jobId}`);
-    return { http: res.status, ...(await res.json()) };
-  };
-  const post = async (ip, scenario, network) => {
-    const res = await fetch(`${base}/api/check`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
-      body: JSON.stringify({ vault: vaultFor(scenario), network }),
-    });
-    return { http: res.status, ...(await res.json()) };
-  };
-  const finished = async (jobId) => {
-    for (const deadline = performance.now() + 15000; performance.now() < deadline; await sleep(50)) {
-      const job = await get(jobId);
-      if (job.status !== 'processing') return job;
-    }
-    throw new Error(`job ${jobId} still processing`);
-  };
-  try {
-    for (const deadline = performance.now() + 10000; ; await sleep(50)) {
-      if (await fetch(`${base}/health`).then((r) => r.ok, () => false)) break;
-      if (performance.now() > deadline) throw new Error('the server did not start');
-    }
-    await fn({ get, post, finished });
-  } finally {
-    child.kill();
-  }
-}
 
 // One real second is ten minutes of the server's clock.
 const TEN_MINUTES_PER_SECOND = 600;
@@ -137,11 +88,11 @@ test('one address has one job at a time, over both networks', async () => {
 test('five jobs may wait per network, and a full Testnet queue does not refuse Mainnet', async () => {
   await withServer({ timeoutMs: 9000 }, async ({ post }) => {
     for (let i = 0; i <= 5; i += 1) {
-      const job = await post(`198.51.100.${i + 1}`, 'HANG', 'testnet');
+      const job = await post(`198.51.100.${i + 1}`, `HANG${'ABCDEF'[i]}`, 'testnet');
       assert.equal(job.http, 202);
       assert.equal(job.position, i || undefined);
     }
-    assert.equal((await post('198.51.100.20', 'HANG', 'testnet')).http, 503);
+    assert.equal((await post('198.51.100.20', 'HANGG', 'testnet')).http, 503);
     assert.equal((await post('198.51.100.21', 'HANG', 'mainnet')).http, 202);
   });
 });

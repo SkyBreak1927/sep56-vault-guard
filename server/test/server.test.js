@@ -297,7 +297,7 @@ test('without a network, and with "testnet", the CLI gets no Mainnet flag', asyn
   });
 });
 
-test('a Mainnet run gets the RPC, a throwaway public key, and always --skip-security-copy', async () => {
+test('a Mainnet run gets the local RPC address, a throwaway public key, and always --skip-security-copy', async () => {
   await withRpc(RPC_URL, async () => {
     const sources = new Set();
     for (const request of [{}, { depositor: ACCOUNT }, { holder: HOLDER }, { depositor: ACCOUNT, holder: HOLDER, skip_security_copy: false }]) {
@@ -305,7 +305,8 @@ test('a Mainnet run gets the RPC, a throwaway public key, and always --skip-secu
       const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
       assert.equal(reply.network, 'mainnet');
       assert.equal(value('--network'), 'mainnet');
-      assert.equal(value('--rpc-url'), RPC_URL);
+      // The server's own address in front of the RPC (rpc.js), not the RPC's.
+      assert.match(value('--rpc-url'), /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.ok(args.includes('--skip-security-copy'));
       assert.ok(isAddress('G', value('--source-address')));
       sources.add(value('--source-address'));

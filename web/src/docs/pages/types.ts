@@ -73,10 +73,11 @@ type CliJsonOutput = CheckResult[]   // 11 items, fixed order`,
         code(
           'typescript',
           'types.ts',
-          `interface StartCheckResponse { jobId: string; status: 'processing'; queued?: true; position?: number }
+          `interface StartCheckResponse { jobId: string; status: 'processing'; queued?: true; position?: number;
+  wait_reason?: 'slots_full'; joined?: true; started_at?: string }
 
 type JobResponse =
-  | { status: 'processing'; checks?: StatusFile['checks']; queued?: true; position?: number }
+  | { status: 'processing'; checks?: StatusFile['checks']; queued?: true; position?: number; wait_reason?: 'slots_full' }
   | { status: 'complete'; result: CheckResult[]; checks: StatusFile['checks'];
       meta: { cli_version: string; cli_commit: string | null } }
   | { status: 'error'; error: string; checks: StatusFile['checks'] }`,

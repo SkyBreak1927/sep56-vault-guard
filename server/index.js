@@ -1,4 +1,4 @@
-const { generateKeyPairSync, randomUUID } = require('crypto');
+const { createHmac, generateKeyPairSync, randomBytes, randomUUID } = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const fsp = require('fs/promises');
@@ -9,19 +9,44 @@ const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 
+const { accountsEnv, prepareAccounts } = require('./accounts');
 const { SECRET_MESSAGE, containsSecret, encodeAddress, isAddress } = require('./input');
+const { createLane } = require('./queue');
+const { createRpcGateway } = require('./rpc');
 
 const PORT = process.env.PORT || 3000;
 const CLI_BINARY = process.env.CLI_BINARY_PATH || 'sep56-vault-guard';
 const CHECK_TIMEOUT_MS = Number(process.env.CHECK_TIMEOUT_MS) || 280000;
 const JOB_MAX_AGE_MS = 10 * 60 * 1000;
 const JOB_SWEEP_INTERVAL_MS = 60 * 1000;
-// How many jobs may wait behind the one that is running, per network. The CLI
-// drives seven shared testnet accounts, so two Testnet runs at once make the
-// second one race the first for transaction sequence numbers and report
-// failures that say nothing about the vault. One Testnet run at a time is a
-// correctness requirement, not tuning.
-const QUEUE_MAX = 5;
+const STELLAR_BINARY = process.env.STELLAR_BINARY_PATH || 'stellar';
+
+// A whole number from 1 up; anything else is 1.
+function atLeastOne(value) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : 1;
+}
+
+// How many runs may go at once, per network. On Testnet the CLI drives seven
+// accounts by name, and two runs on the same accounts race for transaction
+// sequence numbers and report failures that say nothing about the vault, so
+// every slot has seven accounts of its own. That, and never two Testnet runs on
+// one vault (`sameInputs`), are correctness requirements, not tuning.
+const TESTNET_SLOTS = atLeastOne(process.env.TESTNET_SLOTS);
+const MAINNET_SLOTS = atLeastOne(process.env.MAINNET_SLOTS);
+// How many people may share one address, such as a room on one Wi-Fi. The limits
+// per address are for one person and are multiplied by this.
+const VISITORS_PER_ADDRESS = atLeastOne(process.env.VISITORS_PER_ADDRESS);
+// The most calls a second to the Mainnet RPC, over all runs together. One run
+// alone makes about 4. The public RPC blocked for 10 s after about 60 calls in
+// 9 s (docs/concurrent-runs.md).
+const MAINNET_RPC_PER_SECOND = Number(process.env.MAINNET_RPC_PER_SECOND) > 0 ? Number(process.env.MAINNET_RPC_PER_SECOND) : 4;
+// Where the accounts of the Testnet slots after the first are kept, one folder
+// per slot. Testnet keys only.
+const SLOTS_HOME = process.env.TESTNET_SLOTS_HOME || path.join(os.homedir(), '.aegis-vault');
+// Wait before the accounts of a slot are tried again; doubles up to the maximum.
+const SLOT_RETRY_MS = Number(process.env.TESTNET_SLOT_RETRY_MS) || 60 * 1000;
+const SLOT_RETRY_MAX_MS = 15 * 60 * 1000;
 // If a run somehow never reports back, release the queue anyway rather than
 // stalling every job behind it. Comfortably past the CLI's own timeout, which
 // kills the subprocess and makes it report back normally.
@@ -92,9 +117,19 @@ function mainnetRpcUrl() {
   return (process.env.AEGIS_MAINNET_RPC_URL || '').trim() || undefined;
 }
 
+// What a Mainnet run gets in its place: a local address that keeps all runs
+// together under MAINNET_RPC_PER_SECOND.
+const rpcGateway = createRpcGateway({ upstream: mainnetRpcUrl, perSecond: MAINNET_RPC_PER_SECOND });
+let rpcGatewayUrl;
+rpcGateway.listen().then(
+  (url) => {
+    rpcGatewayUrl = url;
+  },
+  (error) => console.error(`the local address for the Mainnet RPC could not be opened: ${error.message}`)
+);
+
 function withoutRpcUrl(text) {
-  const url = mainnetRpcUrl();
-  return url ? text.split(url).join('[Mainnet RPC]') : text;
+  return [mainnetRpcUrl(), rpcGatewayUrl].filter(Boolean).reduce((out, url) => out.split(url).join('[Mainnet RPC]'), text);
 }
 
 // A public key that belongs to nobody, for the simulated calls of one Mainnet
@@ -118,7 +153,7 @@ function cliArgs({ vault, network, depositor, holder, statusFilePath }) {
   // costs thousands of Testnet XLM; a run from the web always leaves them out.
   args.push(
     '--network', 'mainnet',
-    '--rpc-url', mainnetRpcUrl(),
+    '--rpc-url', rpcGatewayUrl,
     '--source-address', throwawayPublicKey(),
     '--skip-security-copy'
   );
@@ -141,22 +176,29 @@ fs.mkdirSync(STATUS_DIR, { recursive: true });
 // started through the shell, as one command line. The arguments here are
 // validated addresses, the configured RPC URL and values the server builds, so
 // quoting each one is enough.
-const CLI_THROUGH_SHELL = process.platform === 'win32' && /\.(cmd|bat)$/i.test(CLI_BINARY);
-
-function cliCommand(args) {
-  if (!CLI_THROUGH_SHELL) return { file: CLI_BINARY, args, options: {} };
+function commandFor(binary, args) {
+  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(binary)) return { file: binary, args, options: {} };
   const quote = (value) => `"${String(value).replace(/"/g, '')}"`;
-  return { file: [CLI_BINARY, ...args].map(quote).join(' '), args: [], options: { shell: true } };
+  return { file: [binary, ...args].map(quote).join(' '), args: [], options: { shell: true } };
 }
 
-// Stops the CLI. Through the Windows shell the CLI is a grandchild, so the
-// whole tree is stopped.
+const cliCommand = (args) => commandFor(CLI_BINARY, args);
+
+// Stops the CLI together with the `stellar` processes it started: one left
+// behind could still send a transaction after the vault and the accounts have
+// been given to the next run. Elsewhere than on Windows the CLI leads a process
+// group of its own (`detached` in runCheckJob).
 function stopCli(child) {
-  if (CLI_THROUGH_SHELL && child.pid) {
+  if (!child.pid) return;
+  if (process.platform === 'win32') {
     spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
     return;
   }
-  child.kill('SIGKILL');
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
 }
 
 function readCliVersion() {
@@ -182,52 +224,58 @@ console.log(`Build: cli_version=${BUILD_META.cli_version} cli_commit=${BUILD_MET
 // timer below.
 const jobs = new Map();
 
-// One lane per network, each with exactly one CLI run at a time: `running` is
-// the jobId executing right now, `queue` holds the ones waiting in arrival
-// order. The lanes do not wait for each other: a Mainnet run from here signs
-// nothing and uses none of the testnet accounts. `ipHolders` maps a client IP
-// to the one job it currently has in flight, over both lanes, so a single
-// visitor cannot take a whole queue.
+// One lane per network. They do not wait for each other: a Mainnet run from here
+// signs nothing and uses none of the testnet accounts. The first Testnet slot
+// uses the accounts of docker-entrypoint.sh; the others open one by one, once
+// their own accounts are ready (`openSlots`).
+const testnetSlots = Array.from({ length: TESTNET_SLOTS }, (_, i) => {
+  if (i === 0) return { id: 1, ready: true };
+  const home = path.join(SLOTS_HOME, `testnet-slot-${i + 1}`);
+  return { id: i + 1, ready: false, home, env: accountsEnv(home) };
+});
 const lanes = {
-  testnet: { running: null, queue: [] },
-  mainnet: { running: null, queue: [] },
+  testnet: createLane(testnetSlots),
+  mainnet: createLane(Array.from({ length: MAINNET_SLOTS }, (_, i) => ({ id: i + 1, ready: true }))),
 };
-const ipHolders = new Map();
 
-// Position a waiting job would be told it is in, 1-based. 0 means it is not
-// waiting — either it is running now, or it has already finished.
-function queuePosition(lane, jobId) {
-  return lane.queue.findIndex((entry) => entry.jobId === jobId) + 1;
+// Two requests to one lane that would start the same run. The second one joins
+// the first. On Testnet only the vault can differ, so two Testnet runs never
+// share a vault: the checks compare the vault's totals before and after their
+// own transactions, and a second run on it makes both report failures that are
+// not there.
+const sameInputs = (a, b) => ['vault', 'depositor', 'holder'].every((name) => a[name] === b[name]);
+
+// Visitors are told apart by a hash of their address under a key that is never
+// written down and ends with this process, so no address is stored.
+const VISITOR_KEY = randomBytes(32);
+function visitorOf(req) {
+  return createHmac('sha256', VISITOR_KEY).update(String(req.ip)).digest('base64');
 }
 
-// Starts the lane's next job if nothing is running in it. Called when a job is
-// queued and again every time one finishes, so the queue keeps moving on its
-// own.
+// Starts every job that can start now. Called when a job is queued, every time
+// one finishes and when a slot opens, so the queue keeps moving on its own.
 function pump(lane) {
-  if (lane.running || lane.queue.length === 0) return;
+  for (let started = lane.next(); started; started = lane.next()) startRun(lane, started);
+}
 
-  const next = lane.queue.shift();
-  lane.running = next.jobId;
-
+function startRun(lane, { slot, job }) {
   let released = false;
   const release = (why) => {
     if (released) return;
     released = true;
     clearTimeout(stallGuard);
-    lane.running = null;
-    // The address comes from the queue entry, not from `jobs`: a client must
-    // never stay locked out because its job is no longer stored.
-    if (ipHolders.get(next.ip) === next.jobId) ipHolders.delete(next.ip);
-    if (why) console.log(`[${new Date().toISOString()}] [job ${next.jobId}] queue released: ${why}`);
+    // Frees the vault and the visitor too: both are held by the job in the slot.
+    lane.release(slot);
+    if (why) console.log(`[${new Date().toISOString()}] [job ${job.jobId}] slot ${slot.id} released: ${why}`);
     pump(lane);
   };
 
   // The guard only fires if the run never reports back at all; a run that
-  // ends -- including by its own timeout -- releases the queue itself.
+  // ends -- including by its own timeout -- releases the slot itself.
   // Its job is ended here, because only an ended job is ever swept.
   const stallGuard = setTimeout(() => {
-    jobs.set(next.jobId, {
-      ...jobs.get(next.jobId),
+    jobs.set(job.jobId, {
+      ...jobs.get(job.jobId),
       ...failure('timeout', 'Check timed out.'),
       createdAt: Date.now(),
     });
@@ -235,7 +283,28 @@ function pump(lane) {
   }, QUEUE_STALL_GUARD_MS);
   stallGuard.unref();
 
-  runCheckJob(next.jobId, next, () => release(null));
+  runCheckJob(job.jobId, job, slot, () => release(null));
+}
+
+// Opens the other Testnet slots one by one, each once its accounts exist and hold
+// XLM. Until then the server runs on the slots it has. A slot that cannot be
+// opened is tried again before the next one: the cause, mostly Friendbot, would
+// be the same.
+async function openSlots() {
+  for (const slot of testnetSlots.filter(({ ready }) => !ready)) {
+    const log = (msg) => console.log(`[${new Date().toISOString()}] testnet slot ${slot.id}: ${msg}`);
+    for (let delay = SLOT_RETRY_MS; !slot.ready; delay = Math.min(delay * 2, SLOT_RETRY_MAX_MS)) {
+      try {
+        await prepareAccounts(slot.home, (args) => commandFor(STELLAR_BINARY, args));
+        slot.ready = true;
+      } catch (error) {
+        log(`not open, ${error.message}; next try in ${Math.round(delay / 1000)} s`);
+        await new Promise((resolve) => setTimeout(resolve, delay).unref());
+      }
+    }
+    log('accounts ready, slot open');
+    pump(lanes.testnet);
+  }
 }
 
 setInterval(() => {
@@ -275,14 +344,18 @@ app.use(express.json());
 
 const checkLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 5,
+  max: 5 * VISITORS_PER_ADDRESS,
+  keyGenerator: visitorOf,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many requests — limit is 5 per minute per IP. Please try again shortly.' },
+  message: { error: `Too many requests — limit is ${5 * VISITORS_PER_ADDRESS} per minute per IP. Please try again shortly.` },
 });
 
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok' });
+  const body = { status: 'ok' };
+  // Only with more than one slot configured: how many have opened.
+  if (TESTNET_SLOTS > 1) body.testnet_slots = { configured: TESTNET_SLOTS, ready: testnetSlots.filter((slot) => slot.ready).length };
+  res.json(body);
 });
 
 // Reads and parses a CLI --status-file snapshot, returning its `checks`
@@ -319,7 +392,7 @@ async function readSummaryFile(statusFilePath) {
 // Runs the CLI in the background for one queued request and writes the outcome
 // into `jobs.get(jobId)` — never touches `res`, since the HTTP response for
 // this job was already sent by the time this settles.
-function runCheckJob(jobId, request, onFinished) {
+function runCheckJob(jobId, request, slot, onFinished) {
   const { vault, network, statusFilePath } = request;
   const startedAt = Date.now();
   // Called exactly once, from every path this function can leave by, so the
@@ -334,12 +407,17 @@ function runCheckJob(jobId, request, onFinished) {
   const elapsed = () => `${Date.now() - startedAt}ms`;
   const log = (msg) => console.log(`[${new Date().toISOString()}] [job ${jobId}] ${withoutRpcUrl(msg)}`);
 
-  log(`started for vault=${vault} network=${network}`);
+  log(`started for vault=${vault} network=${network} slot=${slot.id}`);
+  jobs.set(jobId, { ...jobs.get(jobId), startedAt });
 
   let child;
   try {
     const command = cliCommand(cliArgs(request));
-    child = spawn(command.file, command.args, command.options);
+    child = spawn(command.file, command.args, {
+      ...command.options,
+      detached: process.platform !== 'win32',
+      ...(slot.env && { env: { ...process.env, ...slot.env } }),
+    });
   } catch (spawnError) {
     log(`spawn threw: ${spawnError.message}`);
     jobs.set(jobId, {
@@ -398,6 +476,7 @@ function runCheckJob(jobId, request, onFinished) {
     settled = true;
     clearTimeout(timer);
     log(`subprocess closed at ${elapsed()} (exitCode=${code}, signal=${signal})`);
+    if (network === 'mainnet') log(`Mainnet RPC since the server started: ${rpcGateway.count.sent} calls, ${rpcGateway.count.limited} answered with 429`);
 
     if (timedOut) {
       // What had finished before the run was stopped, from the status file.
@@ -522,57 +601,65 @@ app.post('/api/check', checkLimiter, (req, res) => {
     }
     accounts[name] = value;
   }
-  if (network === 'mainnet' && !mainnetRpcUrl()) {
+  if (network === 'mainnet' && !(mainnetRpcUrl() && rpcGatewayUrl)) {
     return res
       .status(ERROR_KINDS.mainnet_unavailable.http)
       .json(failure('mainnet_unavailable', 'Mainnet checks are not set up on this server.'));
   }
 
-  // One in-flight job per client. `req.ip` is the real client address
-  // because of the `trust proxy` setting above; without it every visitor
-  // behind the platform's proxy would look like one caller and the first of
-  // them would lock everyone else out.
-  const ip = req.ip;
-  const held = ipHolders.get(ip);
-  if (held) {
+  // Queue fields of a job that waits; `status` stays 'processing' either way, so
+  // a client that knows nothing about queueing behaves exactly as before.
+  // `network` tells a client that this server understood the field: an older
+  // one ignores it and would run on Testnet.
+  const lane = lanes[network];
+  const answer = (jobId, extra) => {
+    const place = lane.place(jobId);
+    res.status(202).json({ jobId, status: 'processing', network, ...extra, ...(place && { queued: true, ...place }) });
+  };
+
+  // The same check is already going or waiting: this visitor follows that one.
+  // It takes no slot, so it counts towards no limit but the request rate. A run
+  // that has ended is never used again.
+  const request = { vault, network, ...accounts };
+  const same = lane.jobs().find((job) => sameInputs(job, request));
+  if (same) {
+    const { startedAt } = jobs.get(same.jobId);
+    return answer(same.jobId, { joined: true, ...(startedAt && { started_at: new Date(startedAt).toISOString() }) });
+  }
+
+  // `req.ip` is the real client address because of the `trust proxy` setting
+  // above; without it every visitor behind the platform's proxy would look like
+  // one caller and the first of them would lock everyone else out.
+  const visitor = visitorOf(req);
+  const held = Object.values(lanes).flatMap((each) => each.jobs()).filter((job) => job.visitor === visitor);
+  if (held.length >= VISITORS_PER_ADDRESS) {
     return res.status(429).json({
-      error: 'You already have a check running. Wait for it to finish before starting another.',
-      jobId: held,
+      error:
+        VISITORS_PER_ADDRESS === 1
+          ? 'You already have a check running. Wait for it to finish before starting another.'
+          : `${held.length} checks from your network address are already running. Wait for one to finish before starting another.`,
+      jobId: held[0].jobId,
     });
   }
 
-  const lane = lanes[network];
-  if (lane.queue.length >= QUEUE_MAX) {
+  if (lane.isFull()) {
     return res.status(503).json({
       error: 'The checker is busy — too many checks are already waiting. Please try again in a few minutes.',
+      error_kind: 'queue_full',
+      retryable: true,
     });
   }
 
   const jobId = randomUUID();
   const statusFilePath = path.join(STATUS_DIR, `${jobId}.json`);
   jobs.set(jobId, { status: 'processing', createdAt: Date.now(), statusFilePath, network });
-  ipHolders.set(ip, jobId);
 
-  // Queued rather than started directly: the CLI drives seven shared testnet
-  // accounts, so a second concurrent Testnet run races the first for
-  // transaction sequence numbers and reports failures that are about the
-  // collision, not about the vault. `pump` starts this one immediately when
-  // nothing else is running in its lane, which is the common case.
-  lane.queue.push({ jobId, vault, network, ...accounts, statusFilePath, ip });
-  const position = queuePosition(lane, jobId);
+  // Queued rather than started directly, so that the lane decides what may run.
+  // `pump` starts this one immediately when a slot is free, which is the common
+  // case.
+  lane.add({ jobId, ...request, statusFilePath, visitor });
   pump(lane);
-
-  // `status` stays 'processing' whether the job started or is waiting, so a
-  // client that knows nothing about queueing behaves exactly as before. The
-  // queue fields are additive.
-  // `network` tells a client that this server understood the field: an older
-  // one ignores it and would run on Testnet.
-  const reply = { jobId, status: 'processing', network };
-  if (lane.running !== jobId) {
-    reply.queued = true;
-    reply.position = position;
-  }
-  res.status(202).json(reply);
+  return answer(jobId);
 });
 
 app.get('/api/check/:jobId', async (req, res) => {
@@ -593,11 +680,8 @@ app.get('/api/check/:jobId', async (req, res) => {
     if (checks) body.checks = checks;
     // A job that has not started yet says so alongside the unchanged
     // 'processing' status, so an older client simply keeps polling.
-    const position = queuePosition(lanes[job.network], req.params.jobId);
-    if (position > 0) {
-      body.queued = true;
-      body.position = position;
-    }
+    const place = lanes[job.network].place(req.params.jobId);
+    if (place) Object.assign(body, { queued: true, ...place });
     return res.json(body);
   }
 
@@ -634,6 +718,10 @@ app.use((error, _req, res, next) => {
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Aegis Vault server listening on port ${PORT}`);
+    console.log(
+      `Slots: testnet=${TESTNET_SLOTS} mainnet=${MAINNET_SLOTS}; visitors per address: ${VISITORS_PER_ADDRESS}; Mainnet RPC: ${MAINNET_RPC_PER_SECOND} calls per second`
+    );
+    openSlots();
   });
 }
 

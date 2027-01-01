@@ -5,7 +5,7 @@ export const limits: DocsPage = {
   slug: 'limits',
   tag: 'Backend',
   title: 'Limits and queue',
-  lead: 'Testnet and Mainnet have separate queues, and each runs one check at a time. Testnet runs share the same seven accounts, so they cannot overlap. Mainnet runs do not use those accounts and do not wait for Testnet runs.',
+  lead: 'Testnet and Mainnet have separate queues. Each run takes a slot, and the server decides how many slots each network has. A request for a check that is already in progress joins it instead of starting another.',
   sections: [
     {
       id: 'limits',
@@ -14,10 +14,12 @@ export const limits: DocsPage = {
         table(
           ['Limit', 'Value', 'Response when exceeded'],
           [
-            ['Checks running at once', '1 per network', 'Others wait in the queue of their network'],
-            ['Queue length', '5 waiting jobs per network', '`503`'],
-            ['Active jobs per IP', '1, counting both networks', '`429` with the existing `jobId`'],
-            ['Requests to `POST /api/check`', '5 per minute per IP', '`429`'],
+            ['Mainnet runs at once', '1 unless the server sets `MAINNET_SLOTS`', 'Others wait in the Mainnet queue'],
+            ['Testnet runs at once', '1 unless the server sets `TESTNET_SLOTS`', 'Others wait in the Testnet queue'],
+            ['Calls to the Mainnet RPC', '4 per second over all runs, unless the server sets `MAINNET_RPC_PER_SECOND`', 'Calls wait, so runs take longer'],
+            ['Queue length', '5 waiting jobs per slot', '`503` with `error_kind` `queue_full`'],
+            ['Active jobs per IP', '1, counting both networks, unless the server sets `VISITORS_PER_ADDRESS`. Joining a check does not count', '`429` with the existing `jobId`'],
+            ['Requests to `POST /api/check`', '5 per minute per IP, times `VISITORS_PER_ADDRESS`', '`429`'],
             ['Time limit per run', '280 seconds', 'Job ends with an error'],
             ['How long a finished job is kept', '10 minutes from the start of its run, in memory', '`404` afterwards'],
           ],
@@ -30,7 +32,16 @@ export const limits: DocsPage = {
       title: 'Polling',
       blocks: [
         text(
-          'Poll `GET /api/check/:jobId` every few seconds until `status` is `complete` or `error`. While the job waits, `queued` and `position` tell you where it is in the queue of its network.',
+          'Poll `GET /api/check/:jobId` every few seconds until `status` is `complete` or `error`. While the job waits, `queued` and `position` tell you where it is in the queue of its network. Jobs start in order of arrival. The server gives no waiting time, because it does not know how long the runs ahead will take.',
+        ),
+      ],
+    },
+    {
+      id: 'joining',
+      title: 'Joining a check in progress',
+      blocks: [
+        text(
+          'When a check with the same network, vault, `depositor` and `holder` is already running or waiting, `POST /api/check` returns its `jobId` with `joined: true`, and `started_at` if it has started. Everyone who joins sees the same progress and the same result. This also means that two Testnet runs never use one vault at the same time: each would change the totals the other compares. A finished run is never used again.',
         ),
       ],
     },

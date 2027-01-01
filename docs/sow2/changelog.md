@@ -4,6 +4,13 @@ Tester requests and what was done about them. Each claim is marked
 **TERBUKTI** (run or read in this repository) or **BELUM**. Request numbers
 come from the validation tracker of the SOW 1 Final Report.
 
+## 2027-01-01 — Release 0.6.0 (#101)
+
+Everything below is on `main` (`f147125`), in [v0.6.0](https://github.com/SkyBreak1927/sep56-vault-guard/releases/tag/v0.6.0)
+and on the live site and backend. Entries below that say "no release", "not on `main`" or
+"BELUM on the live site" give the state on their date. TERBUKTI, see
+[`evidence/release-0.6.0/`](evidence/release-0.6.0/README.md).
+
 ## 2026-12-31 — Corrections before the 0.6.0 release
 
 Branch `sow2/release-fixes`, base `dev-sow2` at `ccf4ee0`. Texts, dependencies and the release workflow;
@@ -12,7 +19,7 @@ Branch `sow2/release-fixes`, base `dev-sow2` at `ccf4ee0`. Texts, dependencies a
 | Item | What was done | Status |
 |---|---|---|
 | Mainnet claim | "No finished run on a Mainnet SEP-56 vault exists yet" was no longer true after the demo vault run. Corrected in README, SECURITY, INTEGRATE, the coverage matrix, the release notes and two web docs pages. They now name the one vault and say that no vault of another team was checked | TERBUKTI |
-| Release page text | [`release-notes-0.6.0.md`](release-notes-0.6.0.md) | Not published |
+| Release page text | [`release-notes-0.6.0.md`](release-notes-0.6.0.md) | Published 1 Jan 2027 |
 | Next.js | 16.3.8 to 16.4.6 (published advisories, two of them critical; the affected features are not used by this site) | TERBUKTI (tests, build) |
 | `body-parser` | 1.20.8 to 1.20.9 (advisory GHSA-27r3-jxmh-p828) | TERBUKTI (tests) |
 | Release workflow | The macOS job runs on `macos-15`. GitHub retired `macos-14` on 2 Nov 2026, so a tag would not have produced a draft release. Run without a tag: Windows, Linux and macOS built, macOS smoke test passed, no release made ([run](https://github.com/SkyBreak1927/sep56-vault-guard/actions/runs/53005359950)). The first macOS attempt was cancelled after 15 minutes because GitHub had no free macOS machine; the second passed | TERBUKTI |

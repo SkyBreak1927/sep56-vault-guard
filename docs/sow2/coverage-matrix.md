@@ -4,6 +4,7 @@ The tool checks 7 core SEP-56 functions and four basic security risks. This
 page shows what each check does in each mode. It describes the code on
 `dev-sow2` at commit `3ca12b6` (branch
 `sow2/mainnet-copy`, 22 Dec 2026) and SEP-0056 v0.1.2 (Draft).
+These modes are released in [v0.6.0](https://github.com/SkyBreak1927/sep56-vault-guard/releases/tag/v0.6.0) (1 Jan 2027).
 Anything that is not built yet is written as "pending".
 
 | Mode | How it is started |

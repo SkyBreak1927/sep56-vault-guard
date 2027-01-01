@@ -1,8 +1,7 @@
 # Aegis Vault: Completion Report, SOW 2 (draft)
 
-**Draft, 23 December 2026; the parts on the Mainnet demo vault are of 31 December
-2026. Not submitted.** It holds only what can be shown in this
-repository (branch `dev-sow2`). A result is marked **TERBUKTI** when it was run or
+**Draft, 1 January 2027. Not submitted.** It holds only what can be shown in this
+repository, in the release or on the live site. A result is marked **TERBUKTI** when it was run or
 read and the source is named, and **BELUM** when it was not. Items that wait for
 something outside the repository are written as `[MENUNGGU: …]`.
 
@@ -16,15 +15,15 @@ The tool checks 7 core SEP-56 functions and four basic security risks.
 | Repository | https://github.com/SkyBreak1927/sep56-vault-guard |
 | Statement of work | Instawards SOW 2 Revised; list of commitments: [`commitments.md`](commitments.md) |
 | Sprint | 15 December 2026 to 13 January 2027 |
-| Released version | [MENUNGGU: rilis. The last release is v0.5.0, which has none of the work below] |
+| Released version | [v0.6.0](https://github.com/SkyBreak1927/sep56-vault-guard/releases/tag/v0.6.0), 1 January 2027, from `main` at `f147125` |
 
 ## 2. Summary
 
-| Deliverable | State on 31 Dec 2026 |
+| Deliverable | State on 1 Jan 2027 |
 |---|---|
-| D1: Mainnet read-only mode (CLI) | Built and tested on `dev-sow2`, with a full read-only run on the Mainnet demo vault. [MENUNGGU: video, rilis] |
-| D2: report clarity and check reliability | Built and shown on Testnet, on `dev-sow2` |
-| D3: web UI, demo vault, documentation | Web UI, backend and documents built on `dev-sow2`; the Mainnet demo vault is deployed. [MENUNGGU: vault builder luar, video, rilis] |
+| D1: Mainnet read-only mode (CLI) | Released in v0.6.0, with a full read-only run on the Mainnet demo vault. [MENUNGGU: video] |
+| D2: report clarity and check reliability | Released in v0.6.0, shown on Testnet |
+| D3: web UI, demo vault, documentation | Web UI, backend and documents are live; the Mainnet demo vault is deployed. [MENUNGGU: vault builder luar, video] |
 
 ## 3. Deliverable 1: Mainnet read-only mode
 
@@ -62,13 +61,14 @@ request and what was done: [`changelog.md`](changelog.md).
 
 | Item | Result | Status |
 |---|---|---|
-| Mainnet option in the web UI | Network choice, read-only notice, two optional public addresses, a section on the home page | TERBUKTI in a local browser; [MENUNGGU: rilis, for the live site] |
+| Mainnet option in the web UI | Network choice, read-only notice, two optional public addresses, a section on the home page | TERBUKTI on the live site, 1 Jan 2027: a run on the Mainnet demo vault gave 7 PASS, 4 NOT_APPLICABLE ([`evidence/release-0.6.0/`](evidence/release-0.6.0/README.md)) |
 | Secrets | An input that looks like a secret key or recovery phrase is refused by the form and the server and is not logged | TERBUKTI (tests) |
-| Backend errors | RPC failure, timeout and rate limit have their own answers and are not reported as a vault failure: [`release-notes-backend.md`](release-notes-backend.md) | TERBUKTI (tests, local server); BELUM for a real provider's rate limit and on the live backend |
-| Vault summary in the web UI | Card above the results | TERBUKTI on Testnet, local |
-| Coverage matrix in the web docs | `/docs/coverage`, compared with the matrix file by a test | TERBUKTI, local; [MENUNGGU: rilis, for the live site] |
-| README, SECURITY.md, INTEGRATE.md | Mainnet mode, its security model and its limits | TERBUKTI on `dev-sow2` |
+| Backend errors | RPC failure, timeout and rate limit have their own answers and are not reported as a vault failure: [`release-notes-backend.md`](release-notes-backend.md) | TERBUKTI (tests, local server). Deployed on 1 Jan 2027; BELUM: such a failure on the live backend, and a real provider's rate limit |
+| Vault summary in the web UI | Card above the results | TERBUKTI on the live site, Testnet and Mainnet |
+| Coverage matrix in the web docs | `/docs/coverage`, compared with the matrix file by a test | TERBUKTI, live: https://aegisvault.site/docs/coverage |
+| README, SECURITY.md, INTEGRATE.md | Mainnet mode, its security model and its limits | TERBUKTI on `main` |
 | Mainnet demo vault | `CA43MY6NHRSBVIDGXA3SAHJB5AZXVE5WUT5LAFTIIFEXZDAAGRD4QLUB`, deployed by Pandebu on 31 Dec 2026. For the demo only, not for public deposits | TERBUKTI |
+| Release of the CLI | v0.6.0 for Windows, Linux and macOS. Checksums match; the Windows binary was run | TERBUKTI; BELUM: the macOS binary on Testnet |
 | Outside builder's Mainnet vault | [MENUNGGU: vault builder luar, dengan izin pemiliknya] | BELUM |
 | Custom-token vault, read-only | Blind Vault on Testnet with `--read-only` | TERBUKTI on Testnet; BELUM on Mainnet |
 | Demo video | [MENUNGGU: video] | BELUM |
@@ -86,10 +86,11 @@ What is shown today:
 | No process starts outside the gate | `no_process_is_started_outside_run_stellar` | TERBUKTI |
 | Real read-only runs on Mainnet | 20 to 23 Dec 2026, on contracts that are not SEP-56 vaults. They stopped at the interface check, exit code 2; in the logged runs the only `invoke` carried `--send=no` ([`handoff.md`](handoff.md), [`changelog.md`](changelog.md)) | TERBUKTI |
 | Full read-only run on the Mainnet demo vault | 31 Dec 2026, 14:49:57 to 14:52:57 UTC, version 0.6.0 at `3716e5d`: 34 of 34 Mainnet `invoke` carried `--send=no`, and there was no upload or deploy to Mainnet ([command logs](evidence/mainnet-demo/README.md)) | TERBUKTI |
-| The demo accounts sent nothing during that run | Sequence numbers, transaction lists, `total_assets` and `total_supply` are the same before and after ([`accounts.json`](evidence/mainnet-demo/accounts.json)) | TERBUKTI |
+| Read-only run with the released Windows binary | 1 Jan 2027, same vault, `--skip-security-copy`: 7 PASS, 4 NOT_APPLICABLE, 31 of 31 `invoke` carried `--send=no` ([`evidence/release-0.6.0/`](evidence/release-0.6.0/README.md)) | TERBUKTI |
+| The demo accounts sent nothing during the run of 31 Dec | Sequence numbers, transaction lists, `total_assets` and `total_supply` are the same before and after ([`accounts.json`](evidence/mainnet-demo/accounts.json)) | TERBUKTI |
 
-The tests use a recorded stand-in for the `stellar` program. They passed on 23 Dec
-2026, with 273 CLI tests in total (261 unit, 12 process, 1 ignored).
+The tests use a recorded stand-in for the `stellar` program. They passed again on 1 Jan
+2027, with 273 CLI tests in total (261 unit, 12 process, 1 ignored).
 
 What is missing:
 
@@ -126,7 +127,7 @@ The steps for the demo vault are in
   donations.
 - **`max_*` is checked as a lower bound only.**
 - **v0.5.0 can be sent to another network** by environment variables or a local
-  network entry. The fix is on `dev-sow2` and in no release: [MENUNGGU: rilis].
+  network entry. It is fixed in v0.6.0.
   See [`SECURITY.md`](../../SECURITY.md).
 - A result describes the scenarios that were run. It is not a statement that a
   vault is safe or correct.
@@ -143,8 +144,8 @@ The list per commitment, with ADA or BELUM: [`evidence/README.md`](evidence/READ
 | Coverage matrix | [`coverage-matrix.md`](coverage-matrix.md) |
 | Custom token | [`custom-token-results.md`](custom-token-results.md) |
 | Changelog of the requests | [`changelog.md`](changelog.md) |
-| Release notes | [`release-notes-backend.md`](release-notes-backend.md); draft for the CLI: [`release-notes-draft.md`](release-notes-draft.md) |
+| Release notes | [`release-notes-backend.md`](release-notes-backend.md); v0.6.0: [`release-notes-0.6.0.md`](release-notes-0.6.0.md) |
 | Demo vault run, account history | [`evidence/mainnet-demo/`](evidence/mainnet-demo/README.md) |
 | Outside builder's vault | [MENUNGGU: vault builder luar] |
 | Demo video | [MENUNGGU: video] |
-| Release and live web UI | [MENUNGGU: rilis] |
+| Release and live web UI | [`evidence/release-0.6.0/`](evidence/release-0.6.0/README.md) |

@@ -1,6 +1,7 @@
 # Release notes 0.6.0 (draft)
 
-**Draft. No tag and no release exists for this text.** It describes `dev-sow2`
+**Draft. No tag and no release exists for this text.** The text for the release page is
+[`release-notes-0.6.0.md`](release-notes-0.6.0.md). It describes `dev-sow2`
 after v0.5.0. The version number is 0.6.0; the date and the binaries are open. Each item
 is marked **TERBUKTI** (run or tested) or **BELUM** (not shown yet); details are
 in [`changelog.md`](changelog.md).
@@ -22,13 +23,13 @@ There is no record that this happened to anyone. This version removes the
 - **Mainnet read-only mode**, `--network mainnet`. Nothing is signed for or sent
   to Mainnet. Three checks read the vault, four simulate the call, and the four
   security checks run on a Testnet copy of the vault's code.
-  TERBUKTI in automated tests, and in real Mainnet runs that stopped at the
-  interface check. BELUM: a finished run on a Mainnet SEP-56 vault, because none
-  is known to the project.
+  TERBUKTI in automated tests, and in a finished run on the project's Mainnet demo
+  vault ([evidence](evidence/mainnet-demo/README.md)). BELUM: a Mainnet vault of
+  another team.
 - **`--read-only` on Testnet**: the same mode, with the target only read and
   simulated. TERBUKTI (9 fixtures, no change of `total_assets` or `total_supply`).
 - **Vault summary** at the start of the text and Markdown reports, and in
-  `--summary-file`. TERBUKTI on Testnet; BELUM on Mainnet.
+  `--summary-file`. TERBUKTI on Testnet and on the Mainnet demo vault.
 - **`--command-log`**: every `stellar` command of a run, one JSON line each,
   with RPC URLs shortened. TERBUKTI.
 - **Web app**: a Mainnet option with a read-only notice, the vault summary, and a
@@ -120,4 +121,4 @@ the new fields. TERBUKTI, see [`regression-v050.md`](regression-v050.md):
   into `main`, so publish the release at about the same time.
 - Set `AEGIS_MAINNET_RPC_URL` on the backend, deploy the backend first and then
   the web app.
-- A read-only run on the Mainnet demo vault and on an outside builder's vault.
+- A read-only run on an outside builder's vault. The run on the Mainnet demo vault is done.

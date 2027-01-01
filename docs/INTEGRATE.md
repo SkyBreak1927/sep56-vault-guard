@@ -292,7 +292,7 @@ Testnet tokens have no monetary value, so spending them costs nothing real.
 
 On Mainnet the checker signs nothing and sends nothing, and it needs no secret
 key. No option changes this. It needs version 0.6.0 or newer and is not in the
-v0.5.0 binaries; before the v0.6.0 release is published, build from source.
+v0.5.0 binaries.
 
 - `total_assets`, `convert_to_shares` and `convert_to_assets` are read from the
   vault.
@@ -325,5 +325,7 @@ if you have them, the two public addresses. From the CLI:
 ```
 
 All flags are in the README's
-[Mainnet read-only mode](../README.md#mainnet-read-only-mode). No finished run on
-a Mainnet SEP-56 vault exists yet, because the project knows of none.
+[Mainnet read-only mode](../README.md#mainnet-read-only-mode). One Mainnet
+vault has been checked to the end: the project's own demo vault
+([evidence](sow2/evidence/mainnet-demo/README.md)). No Mainnet vault of another team
+has been checked yet.

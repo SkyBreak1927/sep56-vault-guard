@@ -115,8 +115,8 @@ jobs:
   macos:
     name: macOS universal
     needs: windows
-    # macos-14 is Apple silicon; the x86_64 half is cross-compiled.
-    runs-on: macos-14
+    # macos-15 is Apple silicon; the x86_64 half is cross-compiled.
+    runs-on: macos-15
     env:
       # Lowest macOS the binary will load on (Big Sur, the first arm64 macOS).
       MACOSX_DEPLOYMENT_TARGET: '11.0'

@@ -106,7 +106,8 @@ Basic security checks: 3 of 4 passed
 
 ## Live checker
 
-The web checker runs the same CLI on a hosted backend, against Stellar Testnet:
+The web checker runs the same CLI on a hosted backend, against Stellar Testnet or,
+read-only, Mainnet:
 
 **https://aegisvault.site**
 
@@ -170,8 +171,7 @@ network, is reported as `INCONCLUSIVE` instead.
 
 ## Mainnet read-only mode
 
-Needs version 0.6.0 or newer; it is not in the v0.5.0 binaries. To use it before the
-v0.6.0 release is published, [build from source](#build-from-source).
+Needs version 0.6.0 or newer; it is not in the v0.5.0 binaries.
 
 With `--network mainnet` nothing is signed for Mainnet and nothing is sent to it.
 There is no option that changes this, and the tool never asks for a secret key.
@@ -224,8 +224,10 @@ Without `--depositor` or `--holder`, the two checks that need it end as
 `--read-only` gives the same mode for a Testnet vault. What each check covers in
 each mode is in the [coverage matrix](docs/sow2/coverage-matrix.md). On Testnet,
 simulated and real results were equal for 24 of 24 transactions
-([comparison](docs/sow2/sim-vs-real-testnet.md)). No finished run on a Mainnet
-SEP-56 vault exists yet, because the project knows of none.
+([comparison](docs/sow2/sim-vs-real-testnet.md)). One Mainnet vault has been checked
+to the end: the project's own demo vault, on 31 December 2026, with 10 PASS and 1 FAIL
+([evidence](docs/sow2/evidence/mainnet-demo/README.md)). No Mainnet vault of another
+team has been checked yet.
 
 ## Prerequisites
 

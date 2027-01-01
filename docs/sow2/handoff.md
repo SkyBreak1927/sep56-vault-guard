@@ -2,6 +2,9 @@
 
 Ditambah 31 Desember 2026: run demo vault Mainnet (bagian 2, 4, 5 dan 8).
 
+**Ditambah 1 Januari 2027: SIAP RILIS 0.6.0 setelah PR #100 masuk `dev-sow2`.**
+Urutan rilis, rencana mundur dan yang masih BELUM ada di bagian 12.
+
 Ringkasan untuk melanjutkan pekerjaan. Acuan janji: `docs/sow2/commitments.md`.
 Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 **BELUM**. Rincian ada di `changelog.md` dan `design-*.md` di folder ini.
@@ -11,7 +14,7 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 | Branch | SHA | Catatan |
 |---|---|---|
 | `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `3716e5d` | Berisi PR #56–#98 (sebelum PR `sow2/mainnet-demo-evidence` yang memuat baris ini). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `dev-sow2` | `ccf4ee0` | Berisi PR #56–#99 (sebelum PR `sow2/release-fixes` yang memuat baris ini; dibaca 31 Des 2026). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
 
 Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -63,12 +66,16 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #96 | `2134c07` | Versi CLI, web dan server 0.6.0; catatan rilis; `web/.vitest/` di `.gitignore`; handoff. Tanpa tag, tanpa rilis. |
 | #97 | `0a0ed5c` | Server: antrian terpisah untuk Testnet dan Mainnet (masing-masing 1 run, 5 menunggu); perbaikan IP yang terkunci 429; run yang tidak melapor ditutup sebagai `timeout`; `render.yaml` `plan: starter`. |
 | #98 | `3716e5d` | Dokumen dan halaman web "Limits and queue" untuk #97. |
-| (PR ini) | `sow2/mainnet-demo-evidence` | D1/D3: bukti run baca-saja pada demo vault Mainnet (`evidence/mainnet-demo/`), 31 Des 2026. Dokumen saja. |
+| #99 | `ccf4ee0` | D1/D3: bukti run baca-saja pada demo vault Mainnet (`evidence/mainnet-demo/`), 31 Des 2026. Dokumen saja. |
+| #100 | (PR ini) | Koreksi klaim run Mainnet di dokumen dan web, teks halaman rilis (`release-notes-0.6.0.md`), Next.js 16.4.6, `body-parser` 1.20.9, runner macOS `macos-15`, dan bagian 12. |
 
 ## 3. Tes (TERBUKTI)
 
 | Perintah | Hasil | Kapan |
 |---|---|---|
+| `cargo test` 273 lulus, 1 diabaikan; web 170, server 33, lint 0 error, build dari instalasi bersih lolos; web dan server lokal: run demo vault Mainnet 7 PASS, 4 NOT_APPLICABLE | `cli/` sama dengan `ccf4ee0` | 1 Jan 2027, branch `sow2/release-fixes` |
+| Regresi 9 fixture, v0.5.0 terhadap build `ccf4ee0` | semua sesuai, tanpa PASS↔FAIL; dua pasangan diulang sekali karena INCONCLUSIVE sementara di run v0.5.0 | 31 Des 2026 |
+| Workflow rilis tanpa tag ([run](https://github.com/SkyBreak1927/sep56-vault-guard/actions/runs/53005359950)) | Windows, Linux dan macOS lulus; job draf rilis dilewati | 1 Jan 2027, branch `sow2/release-fixes` |
 | Server 33 lulus (8 baru), web 170 lulus, lint 0 error, build lolos; run Testnet (68 detik) dan Mainnet tiruan (30 detik) bersamaan di server lokal | CLI tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/queue-mainnet-lane` |
 | `cargo test` 273 lulus (261 unit, 12 tes proses), 1 diabaikan; web 170, server 25, lint 0 error (3 warning lama), build lolos; `--version` mencetak `sep56-vault-guard 0.6.0` | Di `cli/` hanya nomor versi yang berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/release-prep` |
 | Web 170 lulus, lint 0 error (3 warning lama), build lolos | CLI dan server tidak berubah, jadi tanpa regresi | 23 Des 2026, branch `sow2/web-docs-fixes` |
@@ -261,7 +268,7 @@ Testnet.
 | Video demo | BELUM: demo vault sudah ada, tautan rekaman belum. |
 | Completion Report | Draf ada sejak #94; bagian yang menunggu ditulis `[MENUNGGU: …]`. Belum dikirim. |
 | Kapasitas server setelah rilis SOW 2 | Ukur di Render, lalu slot Testnet kedua dengan kunci per vault dan kumpulan akun (keputusan Pandebu, 23 Des 2026: jangan sebelum rilis). Kunci per vault wajib lebih dulu: tiga run bersamaan pada satu vault memberi FAIL palsu (TERBUKTI). Laporan: `sep56-binaries/queue-investigation-20261224/laporan.md`, di luar repo. |
-| Rilis 0.6.0 | Versi dinaikkan di `sow2/release-prep`. Merge ke `main`, tag dan binary butuh perintah Pandebu. |
+| Rilis 0.6.0 | Siap; urutannya di bagian 12. Merge ke `main`, tag dan binary butuh perintah Pandebu. |
 
 ## 9. "6 reference vaults"
 
@@ -319,3 +326,62 @@ Pandebu, 21 Des 2026). Tenggatnya 13 Januari 2027.
 
 Pekerjaan pertama yang tercatat di repo untuk SOW 2 bertanggal 16 November 2026
 (PR #56), sebelum sprint ini dimulai.
+
+## 12. Rilis 0.6.0
+
+**Status per 1 Januari 2027: SIAP RILIS** setelah PR #100 masuk `dev-sow2`.
+Belum ada PR ke `main`, tag atau rilis. Urutan ini disetujui Pandebu; baris
+bertanda (+) ditambahkan Claude Code dari hasil pemeriksaan.
+
+Yang masih BELUM dan baru terbukti saat rilis:
+
+- Image Docker di Render (Docker tidak ada di PC ini). Build Linux di CI lulus.
+- Backend live dengan `AEGIS_MAINNET_RPC_URL`, dan beban dua run bersamaan.
+- Binary macOS belum pernah dijalankan ke Testnet; bagian x86_64 belum pernah
+  dijalankan.
+
+### Urutan rilis
+
+1. **Pandebu:** Render, isi `AEGIS_MAINNET_RPC_URL` dengan "Save only".
+   Pastikan deploy `b843f86` bisa di-rollback dan service tidak terhubung ke
+   Blueprint.
+2. **Pandebu:** Vercel, matikan "Auto-assign Custom Production Domains".
+   (+) Alamat `*.vercel.app` bisa langsung menampilkan build baru setelah merge;
+   yang ditahan hanya domain kustom `aegisvault.site`.
+3. **Claude Code, atas perintah:** PR `dev-sow2` ke `main`.
+4. **Pandebu:** merge dengan merge commit, bukan squash. (+) Catat SHA merge-nya
+   untuk tag dan rencana mundur. Render langsung deploy dari `main`, dan run web
+   yang sedang berjalan saat itu hilang.
+5. **Claude Code:** tunggu Render, cek `/health`, satu run Testnet, satu run demo
+   vault Mainnet, versi 0.6.0. (+) `/health` tidak memuat versi; versi dan commit
+   dibaca dari `meta.cli_version` dan `meta.cli_commit` di hasil run. Hasil yang
+   diharapkan: Reference Vault Testnet 10 PASS, 1 FAIL (`donation_attack`); demo
+   vault Mainnet dengan `depositor` dan `holder` 7 PASS, 4 NOT_APPLICABLE
+   (`skipped_by_user`), karena layanan tidak menjalankan empat pemeriksaan
+   keamanan di Mainnet.
+6. **Claude Code, atas perintah:** tag `v0.6.0`, (+) pada merge commit di `main`.
+   Kalau job macOS batal karena antrean, ulang job itu saja; tag tidak dibuat
+   ulang.
+7. **Claude Code:** cek hash dan binary, isi catatan rilis. (+) Workflow mengisi
+   draf dengan catatan otomatis; ganti dengan `release-notes-0.6.0.md`.
+8. **Pandebu:** terbitkan rilis. (+) Harus sebelum langkah 9: tombol unduh di web
+   memakai `releases/latest`, jadi sebelum ini isinya masih v0.5.0.
+9. **Pandebu:** Vercel, Promote build baru, lalu nyalakan lagi Auto-assign.
+10. **Claude Code:** cek situs live, Testnet dan Mainnet.
+
+### Rencana mundur
+
+(+) Kalau keduanya perlu mundur, web dulu, baru backend. Web lama jalan dengan
+backend baru (dibaca di kode), tetapi web baru dengan backend lama gagal untuk
+Mainnet (TERBUKTI, lokal).
+
+- **Web:** Vercel Instant Rollback ke deployment commit `b843f86`. (+) Auto-assign
+  ikut mati; Promote deployment lain menyalakannya lagi.
+- **Backend:** Render Rollback ke `b843f86`, atau Manual Deploy commit itu.
+  Auto-deploy jadi mati dan harus dinyalakan lagi nanti.
+- **Git:** PR berisi `git revert -m 1 <SHA merge>`. Jangan force-push `main`.
+  (+) Untuk merilis lagi sesudahnya, commit revert itu harus di-revert dulu; merge
+  ulang `dev-sow2` saja tidak mengembalikan perubahannya.
+- **Rilis (+):** kalau sudah terbit dan binary-nya bermasalah, utamakan 0.6.1.
+  Menjadikan v0.5.0 "Latest" lagi hanya sementara, karena versi itu masih punya
+  celah di bagian 6 butir 4. Jangan pindahkan atau pakai ulang tag `v0.6.0`.

@@ -1,6 +1,7 @@
 import { api } from './pages/api'
 import { cli } from './pages/cli'
 import { conformance } from './pages/conformance'
+import { coverage } from './pages/coverage'
 import { customToken } from './pages/custom-token'
 import { gettingStarted } from './pages/getting-started'
 import { limitations } from './pages/limitations'
@@ -29,6 +30,7 @@ const pages: DocsPage[] = [
   cli,
   output,
   preflight,
+  coverage,
   conformance,
   security,
   api,
@@ -47,7 +49,7 @@ const item = (page: DocsPage): DocsNavItem => ({ title: page.title, slug: page.s
 export const docsNav: DocsNavGroup[] = [
   { title: 'Overview', items: [item(gettingStarted), item(customToken)] },
   { title: 'CLI', items: [item(cli), item(output), item(preflight)] },
-  { title: 'Checks', items: [item(conformance), item(security)] },
+  { title: 'Checks', items: [item(coverage), item(conformance), item(security)] },
   { title: 'Backend API', items: [item(api), item(limits)] },
   { title: 'SEP-56', items: [item(sep56)] },
   { title: 'Reference', items: [item(resultTypes), item(testVaults), item(limitations)] },

@@ -12,10 +12,19 @@ export const security: DocsPage = {
       title: 'How the copy is made',
       blocks: [
         text(
+          "The copy is always on Testnet. For a Mainnet vault, the web app does not run these four checks. The CLI runs them on a Testnet copy of the vault's code, with Testnet XLM as the asset; the result applies to that copy, not to the Mainnet instance.",
+        ),
+        text(
           "Each check reads the target's Wasm hash, underlying asset (`query_asset`) and `decimals_offset` (the vault's `decimals()` minus the asset's `decimals()`), deploys a fresh copy with that configuration, and runs its scenario on the copy.",
         ),
         text(
-          'The vault must accept a constructor of `(name, symbol, asset, decimals_offset)` and expose `query_asset`. Otherwise the four checks end as `NOT_APPLICABLE` (`constructor_mismatch` or `not_a_standard_vault`). The 7 conformance checks still run.',
+          'The vault must accept a constructor of `(name, symbol, asset, decimals_offset)` and expose `query_asset`. Another constructor ends the four checks as `INCONCLUSIVE` (`constructor_mismatch`); a vault without `query_asset` ends them as `NOT_APPLICABLE` (`not_a_standard_vault`). The 7 conformance checks still run.',
+        ),
+        text(
+          "The argument types, where each value comes from, and what a mismatch looks like are in the repository's `docs/INTEGRATE.md`, section 'Constructor requirements for the security checks'.",
+        ),
+        text(
+          'The constructor is read from the contract spec before the run. When it does not fit, no copy is deployed, and the detail lists the arguments the vault needs and the ones the tool can pass.',
         ),
       ],
     },

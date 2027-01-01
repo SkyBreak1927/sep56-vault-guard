@@ -1,0 +1,45 @@
+== reference (exit before 1, after 1)
+new fields: mode, reason, runs_on, spec
+sep41: none
+wording: deposit; withdraw; donation_attack; overflow_protection; rounding_direction
+OTHER: none
+== demo (exit before 1, after 1)
+new fields: mode, reason, runs_on, spec
+sep41: none
+wording: deposit; withdraw; donation_attack; overflow_protection; rounding_direction
+OTHER: none
+== vault-a (exit before 1, after 1)
+new fields: mode, reason, runs_on, spec
+sep41: none
+wording: deposit; withdraw; donation_attack; overflow_protection; rounding_direction
+OTHER: none
+== vault-b (exit before 1, after 1)
+new fields: mode, reason, runs_on, spec
+sep41: none
+wording: deposit; withdraw; donation_attack; overflow_protection
+OTHER: none
+== hardened (exit before 1, after 1)
+new fields: mode, reason, runs_on, spec
+sep41: none
+wording: deposit; withdraw; donation_attack; overflow_protection; rounding_direction
+OTHER: none
+== blind (exit before 1, after 1)
+new fields: mode, reason, runs_on, spec
+sep41: none
+wording: deposit; withdraw; donation_attack; overflow_protection; rounding_direction
+OTHER: none
+== positive-control (exit before 0, after 0)
+new fields: mode, runs_on, spec
+sep41: none
+wording: deposit; withdraw; donation_attack; overflow_protection; rounding_direction
+OTHER: none
+== reverting-max (exit before 1, after 1)
+new fields: mode, raw_error, reason, runs_on, spec
+sep41: none
+wording: donation_attack; overflow_protection; rounding_direction
+OTHER: none
+== sep41-names (exit before 3, after 0)
+new fields: mode, runs_on, spec
+sep41: access_control_probing: INCONCLUSIVE (unclassified_error) -> PASS; exit code 3 -> 0
+wording: deposit; withdraw; donation_attack; overflow_protection; rounding_direction
+OTHER: none

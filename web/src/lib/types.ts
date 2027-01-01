@@ -1,4 +1,5 @@
 import type { CheckGroup, CheckStatus } from '@/config/checks'
+import type { ApiErrorKind, ApiPreflight, ApiReason, ApiVaultSummary, Network } from '@/services/api'
 
 export interface CheckState {
   status: CheckStatus
@@ -11,6 +12,10 @@ export interface CheckState {
   group: CheckGroup
   /** Time the check reported a final status, as seen by this browser's polling. */
   settledAt: number | null
+  /** Why a finished check did not pass, when the backend reports it. */
+  reason?: ApiReason
+  /** The error text behind the result, when the checker captured one. */
+  rawError?: string
 }
 
 export type RunPhase = 'idle' | 'running' | 'done' | 'error'
@@ -21,9 +26,18 @@ export interface RunMeta {
   cliCommit: string | null
 }
 
+/** What the backend said about a run that ended without results. */
+export interface RunError {
+  kind: ApiErrorKind
+  retryable: boolean
+  preflight?: ApiPreflight
+}
+
 export interface CheckRun {
   phase: RunPhase
   vault: string | null
+  /** The network the run was started for; absent means Testnet. */
+  network?: Network
   message: string | null
   startedAt: number | null
   /** Set when the run stops, whether it completed or errored. */
@@ -31,4 +45,8 @@ export interface CheckRun {
   checks: Record<string, CheckState>
   /** Set when a run completes against a backend that reports its build; absent otherwise. */
   meta?: RunMeta | null
+  /** Set when the backend sent the vault summary read before the checks. */
+  summary?: ApiVaultSummary | null
+  /** Set when a run ends in 'error' and the backend says what kind; absent otherwise. */
+  error?: RunError
 }

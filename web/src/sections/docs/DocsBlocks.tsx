@@ -116,12 +116,13 @@ function FieldsBlock({ fields }: { fields: Extract<DocsBlock, { type: 'fields' }
 }
 
 function TableBlock({ block }: { block: Extract<DocsBlock, { type: 'table' }> }) {
+  const { stack } = block
   return (
     <div>
       {block.label && <BlockHeading>{block.label}</BlockHeading>}
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="w-full min-w-xl border-collapse text-left text-body-md">
-          <thead className="bg-raised">
+        <table className={`w-full border-collapse text-left text-body-md ${stack ? 'max-md:block md:min-w-xl' : 'min-w-xl'}`}>
+          <thead className={`bg-raised ${stack ? 'max-md:hidden' : ''}`}>
             <tr>
               {block.head.map((cell) => (
                 <th key={cell} scope="col" className={`${fieldLabel} px-space-md py-space-sm font-semibold`}>
@@ -130,15 +131,25 @@ function TableBlock({ block }: { block: Extract<DocsBlock, { type: 'table' }> })
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody className={stack ? 'max-md:block' : undefined}>
             {block.rows.map((row, r) => (
-              <tr key={r} className="border-t border-line-row">
+              <tr
+                key={r}
+                className={`border-t border-line-row ${stack ? 'max-md:flex max-md:flex-col max-md:gap-space-xs max-md:px-space-md max-md:py-space-md max-md:first:border-t-0' : ''}`}
+              >
                 {row.map((cell, c) => (
                   <td
                     key={c}
-                    className={`px-space-md py-space-sm align-top text-pretty ${c === 0 ? 'text-fg' : 'text-muted'} ${cellWrap(cell)}`}
+                    className={`align-top text-pretty ${c === 0 ? 'text-fg' : 'text-muted'} ${stack ? 'max-md:flex max-md:gap-space-md md:px-space-md md:py-space-sm' : `px-space-md py-space-sm ${cellWrap(cell)}`}`}
                   >
-                    <InlineText text={cell} />
+                    {stack && c > 0 && <span className={`${fieldLabel} w-32 flex-none pt-0.5 md:hidden`}>{block.head[c]}</span>}
+                    {stack ? (
+                      <span className="min-w-0">
+                        <InlineText text={cell} />
+                      </span>
+                    ) : (
+                      <InlineText text={cell} />
+                    )}
                   </td>
                 ))}
               </tr>

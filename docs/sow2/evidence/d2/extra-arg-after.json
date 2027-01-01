@@ -1,0 +1,121 @@
+[
+  {
+    "name": "total_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "total_assets = 5000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "deposit",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "deposited 5000000 units of the underlying asset, minted 5000000 shares matching preview_deposit(), total_assets 5000000 -> 10000000; max_deposit=170141183460469231731687303715884105727, total_supply 5000000 -> 10000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "mint",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "minted 3000000 shares, pulled 3000000 assets matching preview_mint(), total_assets 10000000 -> 13000000; max_mint=170141183460469231731687303715884105727, total_supply 10000000 -> 13000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "withdraw",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "withdrew 2000000 units of the underlying asset, burned 2000000 shares matching preview_withdraw(), total_assets 13000000 -> 11000000; max_withdraw=13000000, total_supply 13000000 -> 11000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "redeem",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "redeemed 1000000 shares, received 1000000 assets matching preview_redeem(), total_assets 11000000 -> 10000000; max_redeem=11000000, total_supply 11000000 -> 10000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "convert_to_shares",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_shares(4000000) = 4000000, round-trip convert_to_assets(4000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 10000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "convert_to_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_assets(4000000) = 4000000, round-trip convert_to_shares(4000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 10000000",
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "donation_attack",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "this check needs a temporary copy of the vault, and the tool cannot construct one. The target's constructor needs (name: string, symbol: string, asset: address, decimals_offset: u32, admin: address); the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32). The tool has no value for: admin: address. No copy was deployed. This is a limit of the tool, not a finding about the vault.",
+    "reason_code": "constructor_mismatch",
+    "reason": {
+      "code": "constructor_mismatch",
+      "message": "The vault's constructor does not take exactly the arguments the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32), so no temporary copy was deployed. A limit of the tool, not a finding about the vault. See detail."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "overflow_protection",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "this check needs a temporary copy of the vault, and the tool cannot construct one. The target's constructor needs (name: string, symbol: string, asset: address, decimals_offset: u32, admin: address); the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32). The tool has no value for: admin: address. No copy was deployed. This is a limit of the tool, not a finding about the vault.",
+    "reason_code": "constructor_mismatch",
+    "reason": {
+      "code": "constructor_mismatch",
+      "message": "The vault's constructor does not take exactly the arguments the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32), so no temporary copy was deployed. A limit of the tool, not a finding about the vault. See detail."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "rounding_direction",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "this check needs a temporary copy of the vault, and the tool cannot construct one. The target's constructor needs (name: string, symbol: string, asset: address, decimals_offset: u32, admin: address); the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32). The tool has no value for: admin: address. No copy was deployed. This is a limit of the tool, not a finding about the vault.",
+    "reason_code": "constructor_mismatch",
+    "reason": {
+      "code": "constructor_mismatch",
+      "message": "The vault's constructor does not take exactly the arguments the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32), so no temporary copy was deployed. A limit of the tool, not a finding about the vault. See detail."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "access_control_probing",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "this check needs a temporary copy of the vault, and the tool cannot construct one. The target's constructor needs (name: string, symbol: string, asset: address, decimals_offset: u32, admin: address); the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32). The tool has no value for: admin: address. No copy was deployed. This is a limit of the tool, not a finding about the vault.",
+    "reason_code": "constructor_mismatch",
+    "reason": {
+      "code": "constructor_mismatch",
+      "message": "The vault's constructor does not take exactly the arguments the tool can pass (name: string, symbol: string, asset: address, decimals_offset: u32), so no temporary copy was deployed. A limit of the tool, not a finding about the vault. See detail."
+    },
+    "mode": "testnet",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  }
+]

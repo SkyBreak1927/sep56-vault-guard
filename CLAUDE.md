@@ -10,11 +10,36 @@ Rust (repo root, Cargo workspace):
 
 ```bash
 cargo build --release -p sep56-vault-guard   # always pass -p; plain `cargo build` also builds the 5 contracts in contracts/
-cargo test -p sep56-vault-guard              # only unit tests are in cli/src/preflight.rs
-./target/release/sep56-vault-guard --vault <CONTRACT_ID> --output text|json [--status-file <path>]
+cargo test -p sep56-vault-guard              # unit tests + process tests in cli/tests/ (no testnet; process tests need `stellar` on PATH)
+./target/release/sep56-vault-guard --vault <CONTRACT_ID> --output text|json [--status-file <path>] [--command-log <path>]
 ```
 
-Running the CLI needs Stellar CLI ≥ v28 on PATH (spawned directly, not via a shell) and seven funded testnet identities: `alice bob carol dave erin frank grace` (`stellar keys generate <name> --network testnet --fund`). A run takes ~1 min of real testnet round trips. Exit codes: `0` all pass, `1` ran with ≥1 failure, `2` preflight failed (no check ran; JSON output is then a single `{error, code, problem, fix}` object instead of an array).
+Mainnet (read-only, `--network mainnet`): nothing is signed for or sent to Mainnet. When preflight passes, the run reads the vault summary and then runs the checks in the read-only mode, with the normal exit codes (0/1/2/3):
+- `total_assets`, `convert_to_shares`, `convert_to_assets`: reads of the target.
+- `deposit`, `mint`, `withdraw`, `redeem`: simulated with `--send=no` (`runs_on: simulation`). Kept: the result equals `preview_*`, and `max_*` is not smaller. Dropped: the `total_assets`/`total_supply` changes.
+- The 4 security checks run on a **Testnet** copy of the vault's Wasm (`mainnet_copy.rs`), with Testnet XLM as the asset. They need the Testnet identities; not ready → INCONCLUSIVE `testnet_not_ready` on those 4 rows only. A copy that cannot be made → INCONCLUSIVE `copy_not_reproducible`. `--skip-security-copy` (Mainnet only) → NOT_APPLICABLE `skipped_by_user`.
+- `--depositor <G…>` (holds the underlying asset) and `--holder <G…>` (holds shares): the sources of the simulated calls. Optional; without them the two checks that need each are INCONCLUSIVE `missing_input`. A local identity's address → `mainnet_address_refused`.
+
+`--read-only` gives the same mode on Testnet: the target is only read and simulated, and the 4 security checks still run on a temporary copy. There `--depositor`/`--holder` default to the address of `alice`; without `--read-only` they are refused.
+
+Mainnet flags, all refused (usage error, exit 2) without `--network mainnet`, and `--vault` must be given explicitly:
+- `--rpc-url <URL>`, falling back to env `AEGIS_MAINNET_RPC_URL`; neither → `mainnet_rpc_missing`.
+- `--network-passphrase`: accepted only if it is the Mainnet passphrase.
+- `--source-address <G…>`: required; the public key simulations are made from. A local identity's address → `mainnet_address_refused`.
+
+`--summary-file <path>` (either network) writes the vault summary (`summary.rs`) as one JSON object, only when it was read: on Testnet after preflight and before the checks, on Mainnet only when preflight passed. The summary also opens the Markdown report (`## Vault summary`) and the text output; `--output json` is unchanged.
+
+`--compare-simulation --compare-file <path>` (hidden, normal Testnet run only; refused with exit 2 for `--read-only` and Mainnet): `compare.rs` simulates each `deposit`/`mint`/`withdraw`/`redeem` on the target right before the real transaction and appends one JSON line with both results. It changes no status, reason or exit code; without it no extra call is made. `scripts/sim-vs-real-testnet.sh` runs it on the 6 reference vaults.
+
+`--command-log <path>` (either network) appends every `stellar` command of the run as one JSON line (args with URLs redacted, gate verdict, env vars removed).
+
+The 11 `STELLAR_*` env vars in `net::SCRUBBED_ENV` (e.g. `STELLAR_RPC_URL`, `STELLAR_NETWORK_PASSPHRASE`, `STELLAR_SEND`, `STELLAR_ACCOUNT`) are removed from every `stellar` process on **both** networks, so they cannot redirect a Testnet run or select another RPC. A local network entry named `testnet` whose endpoint reports another passphrase → `network_mismatch`, exit 2, before any check.
+
+Running the CLI needs Stellar CLI ≥ v28 on PATH (spawned directly, not via a shell) and seven funded testnet identities: `alice bob carol dave erin frank grace` (`stellar keys generate <name> --network testnet --fund`). A run takes ~1 min of real testnet round trips. Exit codes (`exit_code` in `cli/src/main.rs`):
+- `0`: no check failed and none was inconclusive. NOT_APPLICABLE counts neither way.
+- `1`: at least one FAIL. A FAIL always wins.
+- `2`: preflight failed and no check ran. The JSON output is then a single `{error: "preflight_failed", code, problem, fix}` object instead of an array. This includes `code: "unsupported_interface"`: the target does not declare the SEP-56 functions the conformance checks call. That object adds `missing_functions` and `mismatched_functions`, and nothing is invoked on the target.
+- `3`: no FAIL, but at least one INCONCLUSIVE.
 
 Web (`cd web`):
 
@@ -33,17 +58,39 @@ Server (`cd server`): `npm start`. For local dev with the web UI: `PORT=4000 ALL
 
 **CLI (`cli/src/`)**
 - `main.rs` — clap args, runs preflight, then two concurrent groups via `tokio::join!`: the 7 conformance checks run **sequentially** on the target vault as `alice`; the 4 security checks run **concurrently** with each other and with the conformance sequence. Each concurrent check has its own named identity(ies) because concurrent `stellar` transactions from the same account race on sequence numbers. Adding a check means assigning it a dedicated account (and adding it to `docker-entrypoint.sh` and the README list).
-- `checks/mod.rs` — all 11 checks. Conformance checks call `deposit`/`mint`/`withdraw`/`redeem` on the real target vault and **mutate its state**. Security checks resolve the target's wasm hash/asset/`decimals_offset` (`resolve_target_vault`), deploy a throwaway clone, and attack the clone; they require the vault constructor `(name, symbol, asset, decimals_offset)` and a `query_asset` fn.
-- `rpc.rs` — every chain interaction shells out to `stellar contract invoke/deploy`. Network is hardcoded to testnet; there is intentionally no mainnet flag.
-- `preflight.rs` — stellar version, identities, target-is-a-contract, balances → exit 2 on failure.
+- `checks/mod.rs` — all 11 checks. Conformance checks call `deposit`/`mint`/`withdraw`/`redeem` on the real target vault and **mutate its state**. The target's wasm hash/asset/`decimals_offset` are read once for the 4 security checks (`read_target`, called in `main.rs` before they start; one more try after 3 s when the RPC was not reached, answered 429, or the failure had no text; a timeout is not repeated), and each check gets the same `TargetRead`. An error there is the result of all four, with no deploy. Every other read (`READ_FUNCTIONS`) that fails without a text is tried once more after 1 s, always with `--send=no` (`call_read_twice`); a second silent failure is INCONCLUSIVE `read_failed`. Transactions are never repeated. The checks then deploy a throwaway clone, and attack the clone; they require the vault constructor `(name, symbol, asset, decimals_offset)` and a `query_asset` fn.
+- `rpc.rs` — every chain interaction shells out to `stellar` through `run_stellar`, the only process spawn. It applies the read-only gate (`net::mainnet_policy`), removes the `STELLAR_*` env vars, writes the command log, and redacts URLs in stderr for non-Testnet commands. Each command is stopped after `AEGIS_COMMAND_TIMEOUT_SECS` (default 60) → INCONCLUSIVE `rpc_timeout`; a timed-out command is never run again. HTTP 429 text → `rpc_rate_limited`.
+- `net.rs` — network passphrases and flags, the gate (only reads and `--send=no` simulations may reach a non-Testnet network), the env scrub list, URL redaction.
+- `mainnet_copy.rs` — the security checks of a Mainnet run. `prepare`: exact constructor, target reads and 7-decimal asset (Mainnet, reads only), `preflight::testnet_ready` (includes the Testnet passphrase), `contract fetch` with a sha256 comparison, then upload with `--optimize=false` to `--network testnet` paid by the optional identity `aegis-copy` when it holds the simulated fee plus 200 XLM (it then also deploys the four copies, one at a time), otherwise from the account with the most XLM, each check deploying its own. Nobody can pay → `copy_not_reproducible` before the upload. New code of 40 kB cost 7,702 Testnet XLM on 22 Dec 2026 (`docs/sow2/copy-upload-cost.md`). An `#[ignore]` test runs the upload and the four checks on real Testnet (`AEGIS_COPY_WASM`, `AEGIS_COPY_OFFSET`).
+- `command_log.rs` — the `--command-log` JSON lines.
+- `compare.rs` — `--compare-simulation`, called from `invoke_checked` only.
+- `summary.rs` — the vault summary: 7 simulated reads (`--send=no`), integer amounts as `{raw, formatted}`, a field that cannot be read is `null` with a reason under `unavailable`. Never changes a result or an exit code.
+- `preflight.rs` — stellar version, the Testnet network check (`network_mismatch`; an RPC that cannot be reached, does not answer or answers 429 → `rpc_unavailable`, not `vault_not_a_contract`), identities, target-is-a-contract, the interface probe, balances → exit 2 on failure. `run_mainnet` is the separate read-only Mainnet preflight (RPC, passphrase, source address not a local identity, one `--send=no` simulation, contract and interface reads).
+- `interface.rs` — the interface probe. It reads the target's spec with `stellar contract info interface --output json`, a ledger read with no invoke. It then compares the 16 SEP-56 functions the conformance checks call by name, argument names and types, and return type. Missing or different → preflight `unsupported_interface`. An unreadable spec → a warning, and the run goes ahead as before. `query_asset`, `decimals` and the constructor, which only the security checks need, never stop a run in preflight. A vault without `query_asset` still gets NOT_APPLICABLE on those checks.
+  - The constructor's arguments come from the same read (`Constructor`). Anything but exactly `name: string, symbol: string, asset: address, decimals_offset: u32` (any order) ends the 4 security checks INCONCLUSIVE `constructor_mismatch` before a deploy, with both argument lists in the detail. Fixture specs live in `cli/testdata/interface/`.
+  - The same spec read also gives the parameter names of `approve` and `allowance` (`token_arg_names`). `access_control_probing` passes its values under those names, by position, because Stellar CLI v28 takes named arguments only.
+  - Rule (b-anchored): the types must be `address, address, i128, u32` and `address, address -> i128`, and the second argument must be named `spender`.
+  - Any other shape, or an unreadable spec, makes that check NOT_APPLICABLE with `token_interface_mismatch`.
+- `labels.rs` — the report labels.
+  - `mode` (`testnet`, `testnet_read_only`, `mainnet_read_only`), `spec` (`SEP-0056 v0.1.2 (Draft)`) and `runs_on` (`target` / `temporary_copy` / `simulation`) go on every JSON row. `mode` and `spec` also go on the preflight object.
+  - `reason {code, message}` goes on every non-PASS row:
+    - FAIL rows get `behavior_mismatch` (conformance), `security_finding` (security) or `interface_missing` (from `Stop::CommandFail`), with no `reason_code`.
+    - INCONCLUSIVE and NOT_APPLICABLE rows get `reason.code` = `reason_code`.
+  - `message` is one fixed sentence per code.
+  - The Markdown tables carry `Mode`, `Spec` and `Runs on` columns; a `## Reasons` section after the tables lists each non-PASS row's `reason` and, in its own code block, its `raw_error`. A preflight report's reason is its `code` + `problem`. The status file carries `reason`.
+  - Additive only: statuses, `reason_code`, `detail` and exit codes are unchanged, and there is no schema version.
 - `status.rs` — optional `--status-file` JSON snapshot rewritten as each check starts/finishes (`run_tracked`); purely reporting, never affects results.
 - `[profile.release] overflow-checks = true` is set at workspace level deliberately.
 
 The check ids, groups and order are a shared contract across `cli/src/status.rs`, `web/src/config/checks.ts`, and `VAULT_CHECKS.md`; keep them in sync.
 
-**Contracts (`contracts/`)** — Soroban `cdylib` crates (edition 2021, soroban-sdk + OpenZeppelin `stellar-tokens`) used as test fixtures: `reference-vault` (default `--vault` target; known donation-attack failure, see SECURITY.md), `rounding-bug-vault` (intentionally buggy), `hardened-vault` (dead-shares mitigation), `blind-vault` + `blind-asset` (blind generalization test). Not needed to build the checker.
+**Contracts (`contracts/`)** — Soroban `cdylib` crates (edition 2021, soroban-sdk + OpenZeppelin `stellar-tokens`) used as test fixtures: `reference-vault` (default `--vault` target; known donation-attack failure, see SECURITY.md), `rounding-bug-vault` (intentionally buggy), `hardened-vault` (dead-shares mitigation), `blind-vault` + `blind-asset` (blind generalization test; `blind-asset`'s mint admin is `alice`), `positive-control-vault`, `reverting-max-vault`, `sep41-names-vault` (positive control with SEP-41 `approve`/`allowance` parameter names), `extra-arg-vault` (constructor with one more argument, not a regression fixture). Not needed to build the checker.
 
-**Server (`server/index.js`)** — Express. `POST /api/check {vault}` enqueues a job (single runner, bounded queue, per-IP limits, rate limiter) and returns `jobId`/queue position; `GET /api/check/:jobId` returns progress read from the CLI's `--status-file`, then the CLI's `--output json` as `result`. Jobs live in memory. Deployed via `Dockerfile` (builds CLI, installs Stellar CLI 28.0.0, `docker-entrypoint.sh` generates/funds the 7 identities on start) and `render.yaml`.
+**Server (`server/index.js`)** — Express. `POST /api/check {vault}` enqueues a job and returns `jobId`/queue position; `GET /api/check/:jobId` returns progress read from the CLI's `--status-file`, then the CLI's `--output json` as `result`. A job without results keeps `status: "error"` and its `error` text, plus `error_kind`/`retryable` and an HTTP status: `vault_not_supported` 200 (with `preflight`), `network_unavailable` 503, `checker_unavailable` 500, `timeout` 504 (partial `checks`), `bad_output` 500; a complete job may carry `notice.network_inconclusive`. The body may also carry `network: "mainnet"` with optional `depositor`/`holder`: the CLI then runs with the RPC of `AEGIS_MAINNET_RPC_URL` (unset → 503 `mainnet_unavailable`) and always `--skip-security-copy`. `server/input.js` checks address checksums and refuses input that looks like a secret key, without logging it. Each run also gets `--summary-file`; the object is sent as `summary` with a complete job (and with `vault_not_supported` if the CLI wrote one). `index.js` exports `app`; `npm test` in `server/` runs `node:test` with the fake CLI `server/test/fake-cli.js`. Jobs live in memory. Deployed via `Dockerfile` (builds CLI, installs Stellar CLI 28.0.0, `docker-entrypoint.sh` generates/funds the 7 identities on start) and `render.yaml` (`plan: starter`, 0.5 CPU / 512 MB).
+- Queue: one lane per network (`lanes`), each with one run at a time and at most 5 waiting jobs (then 503); `position` counts within the lane. A Mainnet run does not wait for a Testnet run. Testnet stays at one run, because the runs share the 7 accounts and change the target vault.
+- Per IP: one active job over both networks (429 with its `jobId`) and 5 `POST`s a minute.
+- Only ended jobs are swept, 10 minutes after their run started. A run that never reports back is ended as `timeout` by the stall guard (`CHECK_TIMEOUT_MS` + 30 s).
+- `server/test/queue.test.js` covers this, with a fast clock (`fast-clock.js`) loaded from outside the server.
 
 **Web (`web/`)** — Next.js 16 App Router + Tailwind v4, deployed on Vercel (Next.js preset, Root Directory `web/`; optional sub-path via `NEXT_BASE_PATH`). Not a static export: Supabase Auth keeps the session in cookies via `@supabase/ssr` — `src/lib/supabase.ts` (browser client), `src/lib/supabase-server.ts` (server components/route handlers; trust `getClaims()`/`getUser()`, not `getSession()`), `src/proxy.ts` (Next 16's renamed middleware; refreshes the session). Pages are still prerendered static; no `next/image` optimization. `src/services/api.ts` is the backend client; `src/lib/useCheckRun.ts` drives start + polling; `src/config/site.ts` reads `NEXT_PUBLIC_*` link env vars (inlined at build time — see `web/.env.example`). `web/AGENTS.md` warns this Next.js version differs from training data: read `web/node_modules/next/dist/docs/` before using Next APIs.
 
@@ -62,14 +109,30 @@ There are no automated end-to-end tests. Checker changes are verified by running
 | Hardened Vault | `CCVC5VLAH2RNCPWLR76P3IP6PCLOGG4AIOXXIQ5RNNG3DCKJ3ULBJUVG` | 10 PASS, 1 FAIL (`donation_attack`) | Mitigation doesn't break conformance (non-1:1 ratio) |
 | Blind Vault (custom asset, offset 3) | `CCW5GTIFMGRPURESMVVFDFRQHX5ZBW3BTDKVPFNV2KFWY6Q7MVZLHGV7` | 10 PASS, 1 FAIL (`donation_attack`) | Non-native asset, unusual offset |
 | Positive Control Vault (`DEAD_SHARES = 100_000_000`, offset 0) | `CAHMH3VSMNCYDCRTCZBJOKJE65HT2LJBZQFQULMRH6E2OGGGPMSNG376` | 11 PASS, exit 0 | Positive control: `donation_attack` passes for one donation size |
+| SEP-41 Names Vault (positive control with SEP-41 `approve`/`allowance` names) | `CDTVHZ2EGTROAUVERX2YVN6GF7PTRWBMHHLKSWCQYQEYXIUTPXILUEIM` | 11 PASS, exit 0 (v0.5.0: `access_control_probing` INCONCLUSIVE, exit 3) | `access_control_probing` uses the names the target declares |
+| Extra Argument Vault (constructor also needs `admin`; not in the regression set) | `CA2C5X74JTABF5HD6F2SWHQYRFJIEJLV5CBELQYIH66DH5LG65LMSPZW` | 7 PASS, 4 INCONCLUSIVE (`constructor_mismatch`), exit 3 | The target's constructor is reported and nothing is deployed |
 
 Any deviation from this table after a checker change is a regression (or an intended change that must also be recorded in `VAULT_CHECKS.md` and, for findings, `SECURITY.md`). These addresses are also the showcase vaults in `web/src/config/checks.ts`.
 
-Preflight (exit 2) scenarios to cover when touching `preflight.rs`: `stellar` missing or older than v28, a missing identity, and a `--vault` that is not a contract on testnet (`code: "vault_not_a_contract"` under `--output json`).
+Preflight (exit 2) scenarios to cover when touching `preflight.rs` or `interface.rs`:
+- `stellar` missing or older than v28.
+- A missing identity.
+- A `--vault` that is not a contract on testnet (`code: "vault_not_a_contract"` under `--output json`).
+- A contract without the SEP-56 interface (`code: "unsupported_interface"`). Two non-SEP-56 contracts from other teams are used for this, and running against them is safe because the run stops at the read-only probe:
+  - Celengan: `CCM6TNVNYYFUYXDON5HAGWMBL6IWMWIOZJFUNEWDUAJAGSJE326RWD2O`, all 16 functions missing.
+  - StellarBin: `CCDVBRMT3BI65JV2C7AQJOSIGT76MNNTXSVYDKGXKPBSOKVWQRGKU7VI`, 13 missing; `deposit` and `withdraw` declared differently.
 
-Backend/web flow: run the server locally (see Commands) with the CLI binary on PATH, `POST /api/check` with `{"vault": "<address>"}`, then poll `GET /api/check/:jobId` and confirm `checks` progresses from `pending` → `running` → `pass`/`fail` and ends `complete` with `result`. Also exercise the queue (a second request while one runs returns `queued`/`position`) and `GET /health`.
+  Sample outputs are in `docs/sow2/samples/`.
 
-Unit tests: `web/src/lib/test/` covers `useCheckRun` (polling, queue position, supersede/unmount, legacy `result` fallback), `findings` (donation-attack detail parsing), and `report` (JSON/Markdown export). Rust unit tests only cover `parse_major` in `preflight.rs`; check logic is not unit-tested and depends on testnet.
+Backend/web flow: run the server locally (see Commands) with the CLI binary on PATH, `POST /api/check` with `{"vault": "<address>"}`, then poll `GET /api/check/:jobId` and confirm `checks` progresses from `pending` → `running` → `pass`/`fail` and ends `complete` with `result`. Also exercise the queue (a second request for the same network from another IP while one runs returns `queued`/`position`; one for the other network starts at once) and `GET /health`.
+
+Unit tests: `web/src/lib/test/` covers `useCheckRun` (polling, queue position, supersede/unmount, legacy `result` fallback), `findings` (donation-attack detail parsing), and `report` (JSON/Markdown export). Rust unit tests (`cargo test -p sep56-vault-guard`) cover:
+- preflight messages;
+- the interface probe, on saved specs;
+- error classification and status mapping;
+- JSON, Markdown and status-file shapes.
+
+The checks' on-chain logic itself depends on testnet and has no unit tests.
 
 ## CI
 

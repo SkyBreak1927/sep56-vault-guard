@@ -1,6 +1,6 @@
 [package]
 name = "sep56-vault-guard"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 
 [dependencies]
@@ -8,4 +8,5 @@ clap = { version = "4.6.7", features = ["derive"] }
 reqwest = { version = "0.13.5", features = ["json"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+sha2 = "0.10.9"
 tokio = { version = "1.53.1", features = ["full"] }

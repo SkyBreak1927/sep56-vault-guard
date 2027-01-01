@@ -33,6 +33,10 @@ export const siteLinks = {
   docs: optional(process.env.NEXT_PUBLIC_DOCS_URL) ?? `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/docs`,
   x: 'https://x.com/Aegis_Vault',
   youtube: 'https://www.youtube.com/@Aegis_Vault',
+  /** The own-vault form with Mainnet chosen; RunForm gives its form this id and reads the hash. */
+  checkMainnet: '#check-mainnet',
+  /** Docs page: what each check does on Testnet and on Mainnet. */
+  coverage: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/docs/coverage`,
   /**
    * Walkthrough video beside "Just exploring?", served from public/ (a plain path,
    * so it needs the basePath prefix). The original HEVC recording, remuxed with

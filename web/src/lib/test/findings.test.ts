@@ -154,3 +154,26 @@ describe('describeCheck', () => {
     })
   })
 })
+
+describe('reasons of a Mainnet run', () => {
+  const withReason = (status: CheckStatus, code: string) => ({ ...state(status, 'cli text'), reason: { code, message: 'm' } })
+
+  it('points a left-out security check to the CLI', () => {
+    const finding = describeCheck(donation, withReason('not_applicable', 'skipped_by_user'))
+    expect(finding.headline).toBe('Not run from this page.')
+    expect(finding.explanation).toMatch(/The CLI can run them on a temporary Testnet copy/)
+  })
+
+  it.each([
+    ['deposit', 'depositor'],
+    ['mint', 'depositor'],
+    ['withdraw', 'holder'],
+    ['redeem', 'holder'],
+  ])('asks for the address %s needs', (id, account) => {
+    expect(describeCheck(def(id), withReason('inconclusive', 'missing_input')).headline).toBe(`This check needs a ${account} address.`)
+  })
+
+  it('leaves other reasons as they were', () => {
+    expect(describeCheck(deposit, withReason('inconclusive', 'network_error')).headline).toMatch(/could not reach a verdict/)
+  })
+})

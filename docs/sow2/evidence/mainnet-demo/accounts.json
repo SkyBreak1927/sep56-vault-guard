@@ -1,0 +1,195 @@
+{
+  "note": "Compiled from Horizon Mainnet answers (accounts/{address} and accounts/{address}/transactions, failed ones included) and two --send=no reads of the vault. The source address of accounts outside the project is left out.",
+  "before": {
+    "time_utc": "2026-12-31T14:49:37Z",
+    "vault": {
+      "total_assets": "10000000",
+      "total_supply": "10000000"
+    },
+    "accounts": {
+      "demo-deployer": {
+        "address": "GCULD2CNZXVNF63YF3MV2H36H6TZ5K4F4PNALMVXA3LTWSBB5XQQEIOB",
+        "sequence": "284700935236616196",
+        "xlm": "17.8315841",
+        "transactions": [
+          {
+            "created_at": "2026-12-31T14:39:38Z",
+            "hash": "a9e52aab7ec1629a1ef40bb787594c265a7ca7126deb1b2d1efd513213f66b11",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:37:33Z",
+            "hash": "b75698126033517cbf0f719461a17583931fe4f5e3611993debbfec821edf7d4",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:31:18Z",
+            "hash": "bac932b1705f82be35ab5038884f5649a1cfb1613f255e35b1b8d08d627a7b0a",
+            "successful": true,
+            "source": "outside account"
+          },
+          {
+            "created_at": "2026-12-31T14:30:58Z",
+            "hash": "a05eb4c94c388736160980c461a3aa57cfb1f2cadd3df0c2bc1939639d3bca35",
+            "successful": true,
+            "source": "outside account"
+          },
+          {
+            "created_at": "2026-12-31T14:30:53Z",
+            "hash": "547e00ee73df5a1840e40154619784c969b3c8fe3403900a075c4aae92a99f1e",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:30:43Z",
+            "hash": "bf7c8ca04418805022d4d2f88e8e813eb9ffbdb5438539afd45d460de67105f2",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:23:58Z",
+            "hash": "4982d9392fd00079b733e2b92a0c7c874eae6f70b910a39175b36dfd17f7dce0",
+            "successful": true,
+            "source": "funding account"
+          }
+        ]
+      },
+      "demo-holder": {
+        "address": "GALSGOH4SDSYJFYBHRDPLPAIMWV3GKHAFICHRDR6Z6IYKSH57WKHYWJC",
+        "sequence": "284701283128967169",
+        "xlm": "1.9280799",
+        "transactions": [
+          {
+            "created_at": "2026-12-31T14:42:58Z",
+            "hash": "ce5270a439d573f336a417397fac06a611bd2e78c2e20b7fcfeaea87ebcf0fff",
+            "successful": true,
+            "source": "demo-holder"
+          },
+          {
+            "created_at": "2026-12-31T14:30:58Z",
+            "hash": "b0ef4fe6f50d145914eaf14df837c57ff368bcaf3665cf750f9fbf6e859f3abb",
+            "successful": true,
+            "source": "outside account"
+          },
+          {
+            "created_at": "2026-12-31T14:30:43Z",
+            "hash": "bf7c8ca04418805022d4d2f88e8e813eb9ffbdb5438539afd45d460de67105f2",
+            "successful": true,
+            "source": "demo-deployer"
+          }
+        ]
+      },
+      "demo-depositor": {
+        "address": "GBME6Y74G2LC7OA7ZM4ZJQ4ZLEDSC46XR77OHV3CWFNK3Y42UJC7GUWQ",
+        "sequence": "284701291718901760",
+        "xlm": "2.0000000",
+        "transactions": [
+          {
+            "created_at": "2026-12-31T14:30:53Z",
+            "hash": "547e00ee73df5a1840e40154619784c969b3c8fe3403900a075c4aae92a99f1e",
+            "successful": true,
+            "source": "demo-deployer"
+          }
+        ]
+      }
+    }
+  },
+  "after": {
+    "time_utc": "2026-12-31T14:53:19Z",
+    "vault": {
+      "total_assets": "10000000",
+      "total_supply": "10000000"
+    },
+    "accounts": {
+      "demo-deployer": {
+        "address": "GCULD2CNZXVNF63YF3MV2H36H6TZ5K4F4PNALMVXA3LTWSBB5XQQEIOB",
+        "sequence": "284700935236616196",
+        "xlm": "17.8315841",
+        "transactions": [
+          {
+            "created_at": "2026-12-31T14:39:38Z",
+            "hash": "a9e52aab7ec1629a1ef40bb787594c265a7ca7126deb1b2d1efd513213f66b11",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:37:33Z",
+            "hash": "b75698126033517cbf0f719461a17583931fe4f5e3611993debbfec821edf7d4",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:31:18Z",
+            "hash": "bac932b1705f82be35ab5038884f5649a1cfb1613f255e35b1b8d08d627a7b0a",
+            "successful": true,
+            "source": "outside account"
+          },
+          {
+            "created_at": "2026-12-31T14:30:58Z",
+            "hash": "a05eb4c94c388736160980c461a3aa57cfb1f2cadd3df0c2bc1939639d3bca35",
+            "successful": true,
+            "source": "outside account"
+          },
+          {
+            "created_at": "2026-12-31T14:30:53Z",
+            "hash": "547e00ee73df5a1840e40154619784c969b3c8fe3403900a075c4aae92a99f1e",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:30:43Z",
+            "hash": "bf7c8ca04418805022d4d2f88e8e813eb9ffbdb5438539afd45d460de67105f2",
+            "successful": true,
+            "source": "demo-deployer"
+          },
+          {
+            "created_at": "2026-12-31T14:23:58Z",
+            "hash": "4982d9392fd00079b733e2b92a0c7c874eae6f70b910a39175b36dfd17f7dce0",
+            "successful": true,
+            "source": "funding account"
+          }
+        ]
+      },
+      "demo-holder": {
+        "address": "GALSGOH4SDSYJFYBHRDPLPAIMWV3GKHAFICHRDR6Z6IYKSH57WKHYWJC",
+        "sequence": "284701283128967169",
+        "xlm": "1.9280799",
+        "transactions": [
+          {
+            "created_at": "2026-12-31T14:42:58Z",
+            "hash": "ce5270a439d573f336a417397fac06a611bd2e78c2e20b7fcfeaea87ebcf0fff",
+            "successful": true,
+            "source": "demo-holder"
+          },
+          {
+            "created_at": "2026-12-31T14:30:58Z",
+            "hash": "b0ef4fe6f50d145914eaf14df837c57ff368bcaf3665cf750f9fbf6e859f3abb",
+            "successful": true,
+            "source": "outside account"
+          },
+          {
+            "created_at": "2026-12-31T14:30:43Z",
+            "hash": "bf7c8ca04418805022d4d2f88e8e813eb9ffbdb5438539afd45d460de67105f2",
+            "successful": true,
+            "source": "demo-deployer"
+          }
+        ]
+      },
+      "demo-depositor": {
+        "address": "GBME6Y74G2LC7OA7ZM4ZJQ4ZLEDSC46XR77OHV3CWFNK3Y42UJC7GUWQ",
+        "sequence": "284701291718901760",
+        "xlm": "2.0000000",
+        "transactions": [
+          {
+            "created_at": "2026-12-31T14:30:53Z",
+            "hash": "547e00ee73df5a1840e40154619784c969b3c8fe3403900a075c4aae92a99f1e",
+            "successful": true,
+            "source": "demo-deployer"
+          }
+        ]
+      }
+    }
+  }
+}

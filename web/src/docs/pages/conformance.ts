@@ -12,7 +12,10 @@ export const conformance: DocsPage = {
       title: 'Before you run them',
       blocks: [
         verified(
-          "These checks change the target vault's state. They run in sequence as the `alice` account and use real Testnet `deposit`, `mint`, `withdraw` and `redeem` calls.",
+          "On Testnet, these checks change the target vault's state. They run in sequence as the `alice` account and use real Testnet `deposit`, `mint`, `withdraw` and `redeem` calls.",
+        ),
+        text(
+          'On Mainnet, and with `--read-only`, nothing is sent: `total_assets`, `convert_to_shares` and `convert_to_assets` are read, and the other four are simulated with `--send=no`. The changes of `total_assets` and `total_supply` are then not checked. The descriptions below are for a normal Testnet run.',
         ),
         text(
           'Each check compares an executed call with the matching `preview_*` value computed just before it, instead of assuming a 1:1 share price, so the checks hold at any share-to-asset ratio.',

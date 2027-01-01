@@ -1,0 +1,69 @@
+[
+  {
+    "name": "total_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "total_assets = 108000035"
+  },
+  {
+    "name": "deposit",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "deposited 5000000 stroops, minted 499999452631781 shares matching preview_deposit(), total_assets 108000035 -> 113000035; max_deposit=170141183460469231731687303715884105727, total_supply 10799991776842540 -> 11299991229474321"
+  },
+  {
+    "name": "mint",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "minted 3000000 shares, pulled 1 assets matching preview_mint(), total_assets 113000035 -> 113000036; max_mint=170141183460469231731687303715884105727, total_supply 11299991229474321 -> 11299991232474321"
+  },
+  {
+    "name": "withdraw",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "withdrew 2000000 stroops, burned 199999779335901 shares matching preview_withdraw(), total_assets 113000036 -> 111000036; max_withdraw=113000035, total_supply 11299991232474321 -> 11099991453138420"
+  },
+  {
+    "name": "redeem",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "redeemed 1000000 shares, received 0 assets matching preview_redeem(), total_assets 111000036 -> 111000036; max_redeem=11099991353138420, total_supply 11099991453138420 -> 11099991452138420"
+  },
+  {
+    "name": "convert_to_shares",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_shares(4000000) = 399999558635765, round-trip convert_to_assets(399999558635765) = 3999999 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 111000036"
+  },
+  {
+    "name": "convert_to_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_assets(4000000) = 0, round-trip convert_to_shares(0) = 0 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 111000036"
+  },
+  {
+    "name": "donation_attack",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "resilient to donation/inflation attack — fresh vault CA2XXQYF3KLF6EMC65PQOAUSRJEKZWF6YATYBUDMOP2OCZFYKWGNSA2E (decimals_offset=0): attacker deposited 1 stroop(s) then donated 100000000 stroops directly (bypassing deposit()); victim then deposited 5000000 stroops and received 9999999 shares (199% of the 5000000 expected from an undisturbed deposit at this vault's decimals_offset); attacker P&L: net loss of 50000000 stroops (spent 100000001, redeemed 50000001)"
+  },
+  {
+    "name": "overflow_protection",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "NOTE: this does not test the vault's own overflow protection. deposit(assets=i128::MAX) on fresh vault CCG2W4PAMBM2SA324VS7SS52W5D4KTDOKBHESXXGBYGXF3HCYO5KU5FQ failed cleanly (rejected by the network, with no error text), and total_assets remained 0 — no silent-wrong-result observed. at decimals_offset=0, the vault's own share math does not overflow for i128::MAX (shares = assets exactly), so this failure is instead triggered by the classic Stellar Asset Contract's own int64 amount ceiling (\"spent amount is too large for an i64\") on the underlying asset transfer — a limit outside the vault's control, NOT a demonstration of the vault's own overflow protection."
+  },
+  {
+    "name": "rounding_direction",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "fresh vault CBEM6EPBEGSAI2GHZAZEAYJ2AJU6D4RRXHSXDDELSLQQT5SFLZG23DJR at fractional ratio (seed 1000 + donation 500): Test A — deposit(100) minted 6668887475 shares matching preview_deposit() (floor, favors vault); Test B — mint(100 shares) pulled 1 assets matching preview_mint() (ceil) and strictly greater than the idealized convert_to_assets() (0) — rounding direction confirmed to always favor the vault over the user"
+  },
+  {
+    "name": "access_control_probing",
+    "category": "Security/Adversarial",
+    "status": "INCONCLUSIVE",
+    "detail": "the call to approve() failed for a reason the tool could not classify. No finding about the vault. Raw error: error: unexpected argument '--owner' found\n\nUsage: approve [OPTIONS]\n\nFor more information, try '--help'.",
+    "reason_code": "unclassified_error"
+  }
+]

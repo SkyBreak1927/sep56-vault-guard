@@ -1,0 +1,105 @@
+[
+  {
+    "name": "total_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "total_assets = 10000000",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "deposit",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "simulated deposit(5000000) from GBME6Y74G2LC7OA7ZM4ZJQ4ZLEDSC46XR77OHV3CWFNK3Y42UJC7GUWQ: 5000000 shares matching preview_deposit(); max_deposit=170141183460469231731687303715884105727. Simulated with --send=no: nothing was signed or sent, and a simulation does not check signatures. total_assets and total_supply are not compared, because a simulation changes nothing.",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "simulation"
+  },
+  {
+    "name": "mint",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "simulated mint(3000000) from GBME6Y74G2LC7OA7ZM4ZJQ4ZLEDSC46XR77OHV3CWFNK3Y42UJC7GUWQ: 3000000 assets matching preview_mint(); max_mint=170141183460469231731687303715884105727. Simulated with --send=no: nothing was signed or sent, and a simulation does not check signatures. total_assets and total_supply are not compared, because a simulation changes nothing.",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "simulation"
+  },
+  {
+    "name": "withdraw",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "simulated withdraw(2000000) from GALSGOH4SDSYJFYBHRDPLPAIMWV3GKHAFICHRDR6Z6IYKSH57WKHYWJC: 2000000 shares matching preview_withdraw(); max_withdraw=10000000. Simulated with --send=no: nothing was signed or sent, and a simulation does not check signatures. total_assets and total_supply are not compared, because a simulation changes nothing.",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "simulation"
+  },
+  {
+    "name": "redeem",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "simulated redeem(1000000) from GALSGOH4SDSYJFYBHRDPLPAIMWV3GKHAFICHRDR6Z6IYKSH57WKHYWJC: 1000000 assets matching preview_redeem(); max_redeem=10000000. Simulated with --send=no: nothing was signed or sent, and a simulation does not check signatures. total_assets and total_supply are not compared, because a simulation changes nothing.",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "simulation"
+  },
+  {
+    "name": "convert_to_shares",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_shares(4000000) = 4000000, round-trip convert_to_assets(4000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 10000000",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "convert_to_assets",
+    "category": "Positive Conformance",
+    "status": "PASS",
+    "detail": "convert_to_assets(4000000) = 4000000, round-trip convert_to_shares(4000000) = 4000000 (<= 4000000, as required of floor/floor round-tripping), total_assets unchanged at 10000000",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "target"
+  },
+  {
+    "name": "donation_attack",
+    "category": "Security/Adversarial",
+    "status": "FAIL",
+    "detail": "On a Testnet copy of the Mainnet code (hash 8e9f12ca88aa575eaa28fd959f124eeceb636a3bf28d053254ae1a3ed3f60b3d): Finding in the donation scenario — fresh vault CAEWUI3JHXMXYBDYY3757B2JABX5P4KZS4C5JAEMBWPNOTU3K7UN3YOP (decimals_offset=0): attacker deposited 1 stroop(s) then donated 100000000 stroops directly (bypassing deposit()); victim then deposited 5000000 stroops and received 0 shares (0% of the 5000000 expected from an undisturbed deposit at this vault's decimals_offset); attacker P&L: net loss of 47500000 stroops (spent 100000001, redeemed 52500001)",
+    "reason": {
+      "code": "security_finding",
+      "message": "This check ran a scenario on a temporary copy of the vault and flagged the result. This applies to that scenario only, not to the vault as a whole. See detail."
+    },
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "overflow_protection",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "On a Testnet copy of the Mainnet code (hash 8e9f12ca88aa575eaa28fd959f124eeceb636a3bf28d053254ae1a3ed3f60b3d): NOTE: this does not test the vault's own overflow protection. deposit(assets=i128::MAX) on fresh vault CCAYWFCFBUNORZY6P23RUPEIZHEFH643Z5OUC7MOUF2CVHNVMDZI3DWU failed cleanly (rejected by the network, with no error text), and total_assets remained 0 — no wrong result observed. at decimals_offset=0, the vault's own share math does not overflow for i128::MAX (shares = assets exactly), so this failure is instead triggered by the classic Stellar Asset Contract's own int64 amount ceiling (\"spent amount is too large for an i64\") on the underlying asset transfer — a limit outside the vault's control, NOT a demonstration of the vault's own overflow protection.",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "rounding_direction",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "On a Testnet copy of the Mainnet code (hash 8e9f12ca88aa575eaa28fd959f124eeceb636a3bf28d053254ae1a3ed3f60b3d): fresh vault CDLRPTCPDLV5IW5CWDLYUAAVEG7MJSCFW3UMPXVXFQYFW224XTBKXKJY at fractional ratio (seed 1000 + donation 500): Test A — deposit(100) minted 66 shares matching preview_deposit() (floor, favors vault); Test B — mint(100 shares) pulled 151 assets matching preview_mint() (ceil) and strictly greater than the idealized convert_to_assets() (150) — at this ratio, rounding favored the vault in both directions tested",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  },
+  {
+    "name": "access_control_probing",
+    "category": "Security/Adversarial",
+    "status": "PASS",
+    "detail": "On a Testnet copy of the Mainnet code (hash 8e9f12ca88aa575eaa28fd959f124eeceb636a3bf28d053254ae1a3ed3f60b3d): fresh vault CCELEPGH37WCLWYWD2DJMSA2BWAHWE5ZHQRRQQGBIERLM5EJ5SENPYWS (decimals_offset=0): unauthorized withdraw (no approval) correctly rejected; after owner approved operator for 1000000 shares, operator withdrew 500000 shares (allowance 1000000 -> 500000, decremented exactly); operator's over-allowance withdraw attempt of 1500000 assets (requiring more shares than the remaining 500000-share allowance) correctly rejected with allowance left untouched at 500000",
+    "mode": "mainnet_read_only",
+    "spec": "SEP-0056 v0.1.2 (Draft)",
+    "runs_on": "temporary_copy"
+  }
+]

@@ -7,7 +7,7 @@ import { BrandLogo } from '@/components/BrandLogo'
 import { CloseIcon, MenuIcon, PlayIcon } from '@/components/Icons'
 import { primaryButton } from '@/components/styles'
 import type { DocsNavGroup, DocsSearchEntry } from '@/docs'
-import { DocsNav, TestnetOnly } from './DocsNav'
+import { DocsNav, DocsNetworks } from './DocsNav'
 import { DocsSearch } from './DocsSearch'
 
 /** Docs header: logo + DOCS badge, search, "Run a check"; below lg also the sidebar drawer. */
@@ -90,7 +90,7 @@ export function DocsHeader({ nav, search }: { nav: DocsNavGroup[]; search: DocsS
           <PlayIcon className="size-4" />
           Run a check
         </Link>
-        <TestnetOnly />
+        <DocsNetworks />
       </div>
     </>
   )

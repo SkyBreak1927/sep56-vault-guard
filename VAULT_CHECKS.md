@@ -12,9 +12,53 @@ The CLI (`cli/`) is a generic SEP-56 conformance checker, not a tool hardcoded t
 
 - **`--vault <contract_address>`** selects the target vault to check (defaults to our own reference vault deployment if omitted). All checks operate against whatever address is passed here.
 - The 7 **Positive Conformance** checks call read/write functions directly on the target vault and inspect real state changes (`total_assets()`, share balances, etc.) — they touch the target vault's live state.
-- The 4 **Security/Adversarial** checks never touch the target vault's own state. Each one first resolves the target vault's Wasm hash (`fetch_wasm_hash()`, via `stellar contract info hash`), underlying asset (`query_asset()`), and **actual `decimals_offset`** (derived as `vault.decimals() - underlying_asset.decimals()`, since the vault exposes no direct getter for it), then **deploys its own fresh, throwaway clone** built from that exact configuration, and runs the adversarial scenario against the clone. This makes the security checks safe to run against any real, in-use vault without risking its funds or state, while still testing the exact contract code, asset, and offset the target actually uses — see [Demo/Validation Vaults](#demovalidation-vaults) below for evidence this generalization actually works, not just for the default `decimals_offset = 0` case.
+- The 4 **Security/Adversarial** checks never touch the target vault's own state. Before they start, the tool reads, once for all four, the target vault's Wasm hash (`fetch_wasm_hash()`, via `stellar contract info hash`), underlying asset (`query_asset()`), and **actual `decimals_offset`** (derived as `vault.decimals() - underlying_asset.decimals()`, since the vault exposes no direct getter for it). Each check then **deploys its own fresh, throwaway clone** built from that exact configuration, and runs the adversarial scenario against the clone. This makes the security checks safe to run against any real, in-use vault without risking its funds or state, while still testing the exact contract code, asset, and offset the target actually uses — see [Demo/Validation Vaults](#demovalidation-vaults) below for evidence this generalization actually works, not just for the default `decimals_offset = 0` case.
+- **When the shared reads fail.** If the network could not be reached, or the read failed without any error text, the reads are tried once more after a pause of 3 seconds. If they fail again, all four security checks are INCONCLUSIVE with the same reason (`network_error`, `rpc_rate_limited` or `read_failed`) and nothing is deployed. A read stopped by the time limit is not repeated (`rpc_timeout`). The 7 conformance checks do not depend on these reads and still run.
+- **When any other single read fails.** A call that only reads (`total_assets`, `total_supply`, `convert_to_*`, `preview_*`, `max_*`, `balance`, `allowance`, `query_asset`, `decimals`) and fails without any error text is tried once more after 1 second, as a simulation with `--send=no`. If it fails again without a text, the check is INCONCLUSIVE `read_failed`. A transaction is never sent a second time, and neither is a read that was stopped by the time limit or that failed with an error text.
+- **A constructor the tool cannot call.** The clone needs a constructor of exactly `name: string, symbol: string, asset: address, decimals_offset: u32` (any order). The target's constructor is read from its spec in preflight; any other one ends the 4 security checks as INCONCLUSIVE `constructor_mismatch` before anything is deployed, and the detail lists what the target needs and what the tool can pass. See the [Extra Argument Vault](#extra-argument-vault--a-constructor-with-one-more-argument-decimals_offset--0).
 - **Events are not checked.** The checker never reads or verifies the events a vault emits (the SEP-56 `Deposit` and `Withdraw` events included). A vault that emits wrong events, or none, can still PASS every check.
 - All checks are implemented in `cli/src/checks/mod.rs`; the subprocess wrapper around the `stellar` CLI lives in `cli/src/rpc.rs`.
+- **Labels on every result (since SOW 2).** Every row of the JSON and Markdown output carries:
+  - its mode: `testnet`, where the 7 conformance checks change the target's state; `testnet_read_only` or `mainnet_read_only` in the read-only mode below;
+  - the SEP-56 draft it was checked against: `SEP-0056 v0.1.2 (Draft)`, as above;
+  - where it ran (`runs_on`): `target` for checks 1–7, `temporary_copy` for checks 8–11; in the read-only mode, `simulation` for checks 2–5.
+
+  Every row that is not a PASS also carries a structured `reason {code, message}`:
+  - a FAIL is `behavior_mismatch` (conformance), `security_finding` (security) or `interface_missing`;
+  - an INCONCLUSIVE or NOT_APPLICABLE row repeats its `reason_code`.
+
+  See `cli/src/labels.rs`. These labels do not change any status or exit code.
+
+## Read-only mode (`--read-only`, and every `--network mainnet` run)
+
+Since SOW 2 (D1, PR 4 of 8). Optional on Testnet with `--read-only`; always on with `--network mainnet`, and no option allows a call that changes state on Mainnet. In this mode no transaction is sent to the target vault: every call to it is a read or a simulation with `--send=no`, which the node runs against the current ledger without writing anything. A simulation does not check signatures, so a simulated call that succeeds does not show that a real signature would be accepted.
+
+| # | Check | Read-only mode | `runs_on` | What is kept | What is dropped |
+|---|---|---|---|---|---|
+| 1 | `total_assets` | read (simulated) | `target` | the whole check | nothing |
+| 2 | `deposit` | `deposit(5,000,000)` simulated from `--depositor` | `simulation` | returned shares = `preview_deposit`; `max_deposit` not smaller than the amount | the `total_assets` and `total_supply` changes |
+| 3 | `mint` | `mint(3,000,000)` simulated from `--depositor` | `simulation` | returned assets = `preview_mint`; `max_mint` not smaller | as 2 |
+| 4 | `withdraw` | `withdraw(2,000,000)` simulated from `--holder` | `simulation` | returned shares = `preview_withdraw`; `max_withdraw` not smaller | as 2 |
+| 5 | `redeem` | `redeem(1,000,000)` simulated from `--holder` | `simulation` | returned assets = `preview_redeem`; `max_redeem` not smaller | as 2 |
+| 6 | `convert_to_shares` | reads (simulated) | `target` | the whole check | nothing |
+| 7 | `convert_to_assets` | reads (simulated) | `target` | the whole check | nothing |
+| 8–11 | security checks | Testnet: unchanged, on a temporary copy; the target's `query_asset` and `decimals` are read with `--send=no`. Mainnet: on a Testnet copy of the vault's code, see below | `temporary_copy` | the whole check | Testnet: nothing. Mainnet: the instance's own state, asset and settings other than `decimals_offset` |
+
+Inputs: `--depositor <G…>` (holds the underlying asset) and `--holder <G…>` (holds vault shares). On Testnet each defaults to the public address of `alice`; on Mainnet they must be public keys that are not identities in the local key store (`mainnet_address_refused`, exit 2), and checks 1, 6 and 7 are simulated from `--source-address`.
+
+New reason codes, none of them a finding about the vault:
+
+- `missing_input` (INCONCLUSIVE): `--depositor` (checks 2, 3) or `--holder` (checks 4, 5) was not given on Mainnet.
+- `insufficient_shares` (INCONCLUSIVE): the holder's share balance (`balance` on the vault, read as in the #62 balance probe) is below what the simulated `withdraw` or `redeem` needs.
+- `copy_not_reproducible` (INCONCLUSIVE): checks 8–11 on Mainnet; no copy of the vault's code could be made on Testnet.
+- `testnet_not_ready` (INCONCLUSIVE): checks 8–11 on Mainnet; a Testnet identity is missing or not funded, or the Testnet RPC could not be used. The other checks still run.
+- `skipped_by_user` (NOT_APPLICABLE): checks 8–11 on Mainnet with `--skip-security-copy`.
+
+### Checks 8–11 in a Mainnet run
+
+The tool reads the vault's Wasm from Mainnet, compares its sha256 with the hash the network reports, uploads the same bytes to Testnet and deploys them there with the vault's `decimals_offset` and Testnet XLM as the asset. The four checks run on those copies, and each `detail` starts with "On a Testnet copy of the Mainnet code (hash …):". The result applies to the copy, not to the Mainnet instance. A copy is made only when the constructor is exactly `(name, symbol, asset, decimals_offset)` and the underlying asset has 7 decimals. Code that is new to Testnet costs XLM for its storage (7,702 Testnet XLM for 40 kB on 22 Dec 2026; the price moves, see `docs/sow2/copy-upload-cost.md`). The optional Testnet identity `aegis-copy` pays when it holds enough, otherwise the test account with the most XLM.
+
+A depositor with too little of the asset gets the existing `insufficient_token_balance`. Exit codes keep their meaning (0, 1, 2, 3). The Markdown report says the mode in its `Mode:` and `Scope:` lines, and the status file (`mode`, `runs_on`) and the summary file (`mode`) carry it too. Without `--read-only` on Testnet nothing changes.
 
 ---
 
@@ -78,7 +122,7 @@ Applies to checks 2-5 (`deposit`, `mint`, `withdraw`, `redeem`). Read from `cli/
 - **`max_*` is a lower bound only.** The assertion is `max_* >= amount just executed`. It does not check that the limit is the exact value the vault should report. The reads use the account `alice` and the same 5,000,000 / 3,000,000 / 2,000,000 / 1,000,000 amounts the checks execute.
 - **`total_supply` is an exact change**: `+ shares minted` for deposit and mint, `- shares burned` for withdraw and redeem.
 - **FAIL**: a `max_*` or `total_supply` function that is missing (the CLI reports an unrecognized subcommand; the code states that a missing SEP-56 function "stays a FAIL"); a reply that is not a non-negative number; a `max_*` smaller than the executed amount; a `total_supply` that did not change by the expected amount.
-- **INCONCLUSIVE** (exit code 3 when nothing failed): an unreachable network (`network_error`), a rejected token transfer that the tool classifies as insufficient balance (`insufficient_token_balance`), and any other error the tool cannot classify (`unclassified_error`).
+- **INCONCLUSIVE** (exit code 3 when nothing failed): an unreachable network (`network_error`), a `stellar` command stopped by the per-command time limit or an RPC request that got no answer (`rpc_timeout`; the command is never run again), an RPC that answered HTTP 429 (`rpc_rate_limited`), a rejected token transfer that the tool classifies as insufficient balance (`insufficient_token_balance`), a read that failed twice without any error text (`read_failed`), and any other error the tool cannot classify (`unclassified_error`).
 - **Not verified**: from reading the code, a function that exists but *reverts* produces an error text the tool does not classify, so it ends as INCONCLUSIVE with `unclassified_error`, not as FAIL. This has not been exercised against a vault whose `max_*` or `total_supply` reverts.
 - **Compatibility**: the 11 check ids, their groups and their order are unchanged. The recorded results for the project's test vaults in the sections below were not re-recorded for each vault after this change, except the [Positive Control Vault](#positive-control-vault--calibrated-so-donation_attack-can-pass-decimals_offset--0) run, which used CLI 0.4.0.
 
@@ -160,13 +204,20 @@ These probe the security properties SEP-56 explicitly calls out in its `## Secur
   > "This standard does not enforce any specific authorization patterns for vault operations. Implementations are expected to add appropriate access controls based on their requirements, typically by: Using `operator.require_auth()` to verify the caller's authorization [...]"
 
   Also `## Security Concerns`: *"Authorization and Permissions (Access Control) - no access control enforced by default, authorization for the operator must be handled implementation-wise."* The allowance mechanism itself is inherited from the vault's `TokenInterface`/SEP-41 dependency (`## Dependencies`: *"The vault itself must also comply with SEP-41 and further extend it."*).
+- **Parameter names for `approve` / `allowance` (since SOW 2)**:
+  - The check calls these two functions under the parameter names the target's own spec declares. The spec is read once in preflight.
+  - The values are passed by position: `approve(owner, spender, amount, expiry)` and `allowance(owner, spender)`.
+  - This covers both OpenZeppelin's names (`owner`, `live_until_ledger`) and SEP-41's (`from`, `expiration_ledger`).
+  - Positional arguments are not an option: Stellar CLI v28 takes named arguments only.
+  - The types must be `address, address, i128, u32` for `approve`, and `address, address -> i128` for `allowance`, with the second argument named `spender`. Otherwise the check is `NOT_APPLICABLE` with reason `token_interface_mismatch`. The same applies when the spec cannot be read.
+  - See the [SEP-41 Names Vault](#sep-41-names-vault--sep-41-parameter-names-on-approve--allowance-decimals_offset--0) below.
 - **Category**: Security/Adversarial
 
 ---
 
 ## Demo/Validation Vaults
 
-Seven additional testnet deployments exist alongside our own reference
+Additional testnet deployments exist alongside our own reference
 deployment — none represent reviews of third-party vaults. Vault A and Vault B exist
 purely to validate that the checks above actually generalize to vaults
 other than the reference deployment; Demo Vault exists as a public showcase
@@ -346,6 +397,25 @@ Here the dead-shares constant equals the donation size used by the check, which 
 - **Vault address**: `CBMB3D7H22CARRIQX3CXEABXBY7QXSYCG4JJ5LL5DD3T3DHE46GNH5O4` (name `Reverting Max Vault`, symbol `RMV`, same native XLM asset as the reference vault). Code: `contracts/reverting-max-vault`, a copy of `contracts/reference-vault` in which `max_deposit`, `max_mint`, `max_withdraw` and `max_redeem` always revert.
 - **Run**: CLI `sep56-vault-guard 0.5.0`, `--output json`, 2026-10-18, exit code `1`. Output: [docs/sample-reports/reverting-max-vault.json](docs/sample-reports/reverting-max-vault.json).
 - **Result**: 6 PASS, 4 INCONCLUSIVE (`deposit`, `mint`, `withdraw`, `redeem`, all with reason `unclassified_error`), 1 FAIL (`donation_attack`). Exit code is `1` because a FAIL wins over INCONCLUSIVE.
+
+### Extra Argument Vault — a constructor with one more argument (`decimals_offset = 0`)
+
+- **Vault address**: `CA2C5X74JTABF5HD6F2SWHQYRFJIEJLV5CBELQYIH66DH5LG65LMSPZW` (name `Extra Argument Vault`, symbol `EXARG`, same native XLM asset as the reference vault). Deployed on 2026-12-22 by the project's test identity `alice`. Wasm hash `510640c8a61f54dcf89685c30e58d4e7c36e970cb859d3a0adbd9cee575add1e`.
+- **Code**: `contracts/extra-arg-vault`, a copy of `contracts/reference-vault` whose constructor also needs `admin: Address`. The address is stored and nothing reads it.
+- **Purpose**: shows what the security checks report when they cannot construct their temporary copy. It is **not** one of the 9 regression fixtures.
+- **Runs** (`--output json`, 2026-12-22, both exit code `3`, 7 PASS and 4 INCONCLUSIVE):
+  - Before the change (`a37d906`): the four security rows were `unclassified_error`, "No error text was available.", after four deploy attempts.
+  - With the change: `constructor_mismatch`; the detail names `admin: address`, and no deploy was attempted.
+
+### SEP-41 Names Vault — SEP-41 parameter names on `approve` / `allowance` (`decimals_offset = 0`)
+
+- **Vault address**: `CDTVHZ2EGTROAUVERX2YVN6GF7PTRWBMHHLKSWCQYQEYXIUTPXILUEIM` (name `SEP-41 Names Vault`, symbol `S41V`, same native XLM asset as the reference vault). Deployed on 2026-11-16 by the project's test identity `alice`. Wasm hash `b8a034e4b1c2fc09916fa40c64af895de1c215e814a6efa98501a010b1230788`.
+- **Code**: `contracts/sep41-names-vault`, a copy of `contracts/positive-control-vault` (same `DEAD_SHARES = 100_000_000`). The only change is that `approve` and `allowance` are declared with SEP-41 names, `approve(from, spender, amount, expiration_ledger)` and `allowance(from, spender)`, delegating to OpenZeppelin's `Base`. Behaviour is the positive control's; only the names differ.
+- **Purpose**: shows that `access_control_probing` calls these functions by the names the target declares. Because it is built on the positive control, a run where every check works ends 11 of 11 PASS with exit code `0`.
+- **Verified on-chain after deployment, before any deposit**: `total_supply() = 100000000`, `balance(<vault address>) = 100000000`, `total_assets() = 0`, `query_asset()` = the native XLM Stellar Asset Contract.
+- **Runs** (`--output json`, 2026-11-16):
+  - CLI 0.5.0 (before the SOW 2 change): 10 PASS, 1 INCONCLUSIVE, exit code `3`. `access_control_probing` was `unclassified_error`; its raw error was `error: unexpected argument '--owner' found`, because v0.5.0 passed OpenZeppelin's names.
+  - With the SOW 2 change: 11 PASS, exit code `0`.
 
 ---
 

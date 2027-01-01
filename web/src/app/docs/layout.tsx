@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { docsNav, docsSearchIndex } from '@/docs'
 import { DocsHeader } from '@/sections/docs/DocsHeader'
-import { DocsNav, TestnetOnly } from '@/sections/docs/DocsNav'
+import { DocsNav, DocsNetworks } from '@/sections/docs/DocsNav'
 
 export const metadata: Metadata = {
   title: { template: '%s · Aegis Vault Docs', default: 'Aegis Vault Docs' },
@@ -16,7 +16,7 @@ export default function DocsLayout({ children }: LayoutProps<'/docs'>) {
         <aside className="sticky top-16 hidden max-h-[calc(100svh-4rem)] w-60 flex-none flex-col gap-space-xl self-start overflow-y-auto border-r border-line py-space-xl pr-space-md lg:flex">
           <DocsNav nav={docsNav} />
           <div className="mt-auto">
-            <TestnetOnly />
+            <DocsNetworks />
           </div>
         </aside>
         {children}

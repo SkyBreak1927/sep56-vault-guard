@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CHECK_DEFS, CHECK_STATUSES, FINAL_STATUSES, type CheckGroup, type CheckStatus } from '@/config/checks'
-import { getJob, startCheck, type ApiCheck, type ApiLegacyResult } from '@/services/api'
+import { getJob, startCheck, type ApiCheck, type ApiLegacyResult, type CheckerApiError } from '@/services/api'
 import type { CheckRun } from './types'
 
 const initialRun: CheckRun = {
@@ -36,6 +36,22 @@ function applyChecks(checks: CheckRun['checks'], update: ApiCheck[]) {
     const settledAt = prev.settledAt ?? (FINAL_STATUSES.has(status) ? now : null)
     const group = isCheckGroup(c.group) ? c.group : prev.group
     next[c.id] = { status, detail: c.detail || null, settledAt, group }
+    if (c.reason?.code && c.reason.message) next[c.id].reason = c.reason
+  }
+  return next
+}
+
+/**
+ * Adds what only the CLI's --output json rows carry (`raw_error`, and `reason`
+ * when the snapshot had none) to checks already applied from the snapshot.
+ */
+function applyResultRows(checks: CheckRun['checks'], result: ApiLegacyResult[]) {
+  const next = { ...checks }
+  for (const row of result) {
+    const state = next[row.name]
+    if (!state) continue
+    const reason = state.reason ?? (row.reason?.code && row.reason.message ? row.reason : undefined)
+    if (reason || row.raw_error) next[row.name] = { ...state, ...(reason && { reason }), ...(row.raw_error && { rawError: row.raw_error }) }
   }
   return next
 }
@@ -69,21 +85,25 @@ export function useCheckRun() {
 
   useEffect(() => () => void runToken.current++, [])
 
-  const start = useCallback(async (vault: string) => {
+  const start = useCallback(async (...args: Parameters<typeof startCheck>) => {
+    const [vault, options] = args
     const token = ++runToken.current
     const stale = () => token !== runToken.current
     const fail = (message: string) => setRun((r) => ({ ...r, phase: 'error', message, completedAt: Date.now() }))
 
-    setRun({ ...initialRun, phase: 'running', vault, message: 'Starting checks… this can take about a minute or longer.', startedAt: Date.now() })
+    setRun({ ...initialRun, phase: 'running', vault, network: options?.network ?? 'testnet', message: 'Starting checks… this can take about a minute or longer.', startedAt: Date.now() })
 
     let jobId: string
     try {
-      const started = await startCheck(vault)
+      const started = await startCheck(...args)
       jobId = started.jobId
       if (stale()) return
       if (started.position) setRun((r) => ({ ...r, message: `Waiting in queue — position ${started.position}` }))
     } catch (err) {
-      if (!stale()) fail((err as Error).message)
+      if (stale()) return
+      const { message, kind } = err as CheckerApiError
+      if (kind) setRun((r) => ({ ...r, error: { kind, retryable: false } }))
+      fail(message)
       return
     }
 
@@ -108,11 +128,25 @@ export function useCheckRun() {
       if (job.status === 'complete') {
         const checks = job.checks ?? (job.result ? legacyToChecks(job.result) : [])
         const meta = job.meta ? { cliVersion: job.meta.cli_version ?? null, cliCommit: job.meta.cli_commit ?? null } : null
-        setRun((r) => ({ ...r, phase: 'done', message: 'Done.', completedAt: Date.now(), checks: applyChecks(r.checks, checks), meta }))
+        setRun((r) => ({
+          ...r,
+          phase: 'done',
+          message: 'Done.',
+          completedAt: Date.now(),
+          checks: applyResultRows(applyChecks(r.checks, checks), job.result ?? []),
+          meta,
+          summary: job.summary ?? null,
+        }))
         return
       }
 
-      setRun((r) => ({ ...r, checks: job.checks ? applyChecks(r.checks, job.checks) : r.checks }))
+      const error = job.error_kind && { kind: job.error_kind, retryable: job.retryable ?? false, preflight: job.preflight }
+      setRun((r) => ({
+        ...r,
+        checks: job.checks ? applyChecks(r.checks, job.checks) : r.checks,
+        summary: job.summary ?? null,
+        ...(error && { error }),
+      }))
       return fail(job.error)
     }
 

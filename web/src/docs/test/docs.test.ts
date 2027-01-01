@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { CHECK_DEFS } from '@/config/checks'
 import { matchParts } from '@/sections/docs/DocsSearch'
 import { allDocsPages, docsNav, docsSearchIndex, getDocsPage, orderedSlugs } from '../index'
 import type { DocsBlock, DocsPage } from '../types'
@@ -76,12 +79,65 @@ describe('docs content', () => {
     }
   })
 
+  it('does not say that Testnet is the only network', () => {
+    for (const page of allDocsPages()) {
+      for (const line of pageText(page)) expect(line, page.slug).not.toMatch(/testnet only|fixed to testnet|(no|another) (option|flag) (for|to).*another network/i)
+    }
+  })
+
+  it('says what a Mainnet run does and that a Testnet run changes the vault', () => {
+    const page = pageText(getDocsPage('getting-started')!).join('\n')
+    expect(page).toContain('On Mainnet no transaction is signed or sent, and no secret key is needed.')
+    expect(page).toContain("On Testnet, the 7 conformance checks change the target vault's state.")
+  })
+
   it('leaves no unbalanced inline code marks', () => {
     for (const page of allDocsPages()) {
       const blocks = page.sections.flatMap((section) => section.blocks).filter((block) => block.type !== 'code')
       const prose = [page.lead, ...blocks.flatMap(blockText)]
       for (const line of prose) expect((line.match(/`/g) ?? []).length % 2, `${page.slug}: ${line}`).toBe(0)
     }
+  })
+})
+
+describe('Check API page', () => {
+  it('lists every error kind of the server with its HTTP status', () => {
+    const server = readFileSync(resolve(__dirname, '../../../../server/index.js'), 'utf8')
+    const kinds = [...server.matchAll(/^ {2}(\w+): \{ http: (\d+), retryable: (?:true|false) \}/gm)]
+    expect(kinds.length).toBeGreaterThan(0)
+    const table = getDocsPage('api')!.sections.find((s) => s.id === 'get-check')!.blocks.find((b) => b.type === 'table')!
+    const rows = table.type === 'table' ? table.rows : []
+    for (const [, kind, http] of kinds) {
+      expect(rows.some(([status, body]) => status === `\`${http}\`` && body.includes(`"${kind}"`)), `${kind} ${http}`).toBe(true)
+    }
+    expect(rows.map(([status]) => status)).not.toContain('`502`')
+  })
+})
+
+describe('coverage table', () => {
+  const block = getDocsPage('coverage')!.sections[0].blocks.find((b) => b.type === 'table')!
+  const rows = block.type === 'table' ? block.rows : []
+
+  it('has one row per check, in the fixed order', () => {
+    expect(rows.map((row) => row[0])).toEqual(CHECK_DEFS.map((def) => `\`${def.id}\``))
+  })
+
+  it('says the same as docs/sow2/coverage-matrix.md', () => {
+    const matrix = readFileSync(resolve(__dirname, '../../../../docs/sow2/coverage-matrix.md'), 'utf8')
+    const WORDS: [RegExp, string][] = [
+      [/^Testnet copy of the Mainnet code/, 'CLI only: Testnet copy'],
+      [/^Testnet copy \(temporary\)/, 'Temporary copy'],
+      [/^simulated/, 'Simulated'],
+      [/^runs \(state-changing\)/, 'Runs, changes the vault'],
+      [/^read/, 'Read'],
+    ]
+    const word = (cell: string) => WORDS.find(([pattern]) => pattern.test(cell))?.[1]
+    const expected = matrix
+      .split(/\r?\n/)
+      .filter((line) => /^\| \d+ \|/.test(line))
+      .map((line) => line.split('|').map((cell) => cell.trim()))
+      .map(([, , check, testnet, , mainnet]) => [check, word(testnet), word(mainnet)])
+    expect(rows.map((row) => row.slice(0, 3))).toEqual(expected)
   })
 })
 

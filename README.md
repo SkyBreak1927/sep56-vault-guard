@@ -29,8 +29,8 @@ A tokenized vault holds other people's funds. A vault that drifts from the
 [SEP-56](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0056.md)
 standard, or is open to an inflation (donation) attack, can lose them. Aegis Vault
 takes the contract address of a deployed vault, runs 11 checks against it on
-Stellar Testnet, and tells you which pass, which fail, and why. It is a CLI tool
-with a companion web UI.
+Stellar Testnet, or on Mainnet in a read-only mode, and tells you which pass,
+which fail, and why. It is a CLI tool with a companion web UI.
 
 - **Paste an address, get a verdict.** 7 conformance checks and 4 security checks,
   in the browser or from the CLI.
@@ -80,12 +80,14 @@ What each check asserts: [VAULT_CHECKS.md](./VAULT_CHECKS.md).
 ## Example run
 
 Abridged from the unedited report in
-[docs/sample-reports/reference-vault.md](docs/sample-reports/reference-vault.md)
-(CLI 0.5.0, Stellar Testnet, 102 s). The Detail column is left out here; the full
-report has it.
+[docs/sow2/samples/reference-vault-wording-pass.md](docs/sow2/samples/reference-vault-wording-pass.md)
+(Stellar Testnet, 49 s, 16 November 2026; that build still printed version 0.5.0). The Detail
+column is left out here; the full report has it. The reports in
+[docs/sample-reports/](docs/sample-reports/) are CLI 0.5.0 history and use the
+older title and headline.
 
 ```
-Result: Remediation needed
+Result: Review required
 Core function checks: 7 of 7 passed
 Basic security checks: 3 of 4 passed
 
@@ -104,7 +106,8 @@ Basic security checks: 3 of 4 passed
 
 ## Live checker
 
-The web checker runs the same CLI on a hosted backend, against Stellar Testnet:
+The web checker runs the same CLI on a hosted backend, against Stellar Testnet or,
+read-only, Mainnet:
 
 **https://aegisvault.site**
 
@@ -132,8 +135,9 @@ custom token rather than native XLM, read the
 
 ## What a run does to the vault
 
-Testnet only. The network is fixed to `testnet` in `cli/src/rpc.rs`; there is no
-flag to point this at mainnet.
+Testnet, and Mainnet in read-only mode. The default is Testnet, and this section
+describes a normal Testnet run. With `--network mainnet` the vault is only read:
+see [Mainnet read-only mode](#mainnet-read-only-mode).
 
 **The 7 conformance checks change the target vault's state.** They call
 `deposit`, `mint`, `withdraw` and `redeem` on the vault you pass to `--vault`,
@@ -147,20 +151,83 @@ fresh instance from that same configuration, and attacks the copy. The target
 vault is only read.
 
 Because those copies are deployed from the target's own Wasm, the 4 security
-checks need the vault contract to accept a constructor of
+checks need the vault contract to declare a constructor of exactly
 `(name, symbol, asset, decimals_offset)` and to expose a `query_asset` function.
-A vault that does not is reported as `NOT_APPLICABLE` on those four checks, not
-as `FAIL`:
+A vault that does not is never reported as `FAIL` on those four checks:
 
-- a constructor that does not accept those arguments gives the reason code
-  `constructor_mismatch`;
+- another constructor gives `INCONCLUSIVE` with the reason code
+  `constructor_mismatch` (exit code `3` when nothing failed). The detail lists the
+  arguments the vault needs, and no copy is deployed;
 - a vault without `query_asset` (or whose underlying asset has no `decimals()`)
-  gives `not_a_standard_vault`.
+  gives `NOT_APPLICABLE` with `not_a_standard_vault`.
+
+The argument types, where each value comes from, and what a mismatch looks like
+are in [Constructor requirements for the security checks](docs/INTEGRATE.md#constructor-requirements-for-the-security-checks).
 
 `NOT_APPLICABLE` is not a finding about the vault, and it does not change the
 exit code (see [Exit codes](#exit-codes)). The 7 conformance checks still run. A
 copy that cannot be deployed for any other reason, such as an unreachable
 network, is reported as `INCONCLUSIVE` instead.
+
+## Mainnet read-only mode
+
+Needs version 0.6.0 or newer; it is not in the v0.5.0 binaries.
+
+With `--network mainnet` nothing is signed for Mainnet and nothing is sent to it.
+There is no option that changes this, and the tool never asks for a secret key.
+
+```bash
+export AEGIS_MAINNET_RPC_URL=<YOUR_MAINNET_RPC_URL>
+
+./target/release/sep56-vault-guard \
+  --network mainnet \
+  --vault <CONTRACT_ADDRESS> \
+  --source-address <G_ADDRESS> \
+  --depositor <G_ADDRESS> \
+  --holder <G_ADDRESS>
+```
+
+| Flag | Meaning |
+|---|---|
+| `--network mainnet` | Read-only run on Mainnet. `--vault` must be given. |
+| `--rpc-url` | The Mainnet RPC endpoint. Without it, `AEGIS_MAINNET_RPC_URL` is used. There is no built-in endpoint. |
+| `--source-address` | Required. The public key (`G…`) that simulations name as their source. |
+| `--depositor` | Optional. A public key that holds the vault's underlying asset, for `deposit` and `mint`. |
+| `--holder` | Optional. A public key that holds shares of the vault, for `withdraw` and `redeem`. |
+| `--skip-security-copy` | Leave out the 4 security checks. They become `NOT_APPLICABLE`. |
+| `--network-passphrase` | Optional. Only the Mainnet passphrase is accepted. |
+
+The three addresses must not belong to an identity stored in your Stellar CLI.
+Without `--depositor` or `--holder`, the two checks that need it end as
+`INCONCLUSIVE`.
+
+**What it does**
+
+- Reads the vault: `total_assets`, `convert_to_shares`, `convert_to_assets` and a
+  short vault summary.
+- Simulates `deposit`, `mint`, `withdraw` and `redeem` (`--send=no`) and compares
+  each result with the matching `preview_*` function.
+- Runs the 4 security checks on a **Testnet copy** of the vault's code. This part
+  needs the [testnet identities](#testnet-identities), and the first upload of a
+  contract's code can cost thousands of Testnet XLM
+  ([measured cost](docs/sow2/copy-upload-cost.md)).
+
+**What it does not do**
+
+- It does not check signatures: a simulation that works does not show that the
+  signed call would be accepted.
+- It does not check how `total_assets` and `total_supply` change, because a
+  simulation writes nothing.
+- It does not test the Mainnet instance for the four security risks. The copy has
+  the same code, but not the vault's state or asset.
+
+`--read-only` gives the same mode for a Testnet vault. What each check covers in
+each mode is in the [coverage matrix](docs/sow2/coverage-matrix.md). On Testnet,
+simulated and real results were equal for 24 of 24 transactions
+([comparison](docs/sow2/sim-vs-real-testnet.md)). One Mainnet vault has been checked
+to the end: the project's own demo vault, on 31 December 2026, with 10 PASS and 1 FAIL
+([evidence](docs/sow2/evidence/mainnet-demo/README.md)). No Mainnet vault of another
+team has been checked yet.
 
 ## Prerequisites
 
@@ -273,8 +340,8 @@ to testnet.
 Each check ends as `PASS`, `FAIL`, `INCONCLUSIVE` or `NOT_APPLICABLE`. An
 inconclusive check says the tool could not decide; it is not a finding about the
 vault. A not-applicable check does not fit this vault's design, for example a
-vault whose constructor does not take the arguments the security checks use to
-deploy their copy. In `--output json` a result with either of those two statuses
+vault without the `query_asset` function the security checks use to deploy their
+copy. In `--output json` a result with either of those two statuses
 also carries a `reason_code`.
 
 The summary line is `Summary: N checks, X passed, Y failed`. When there are
@@ -286,8 +353,9 @@ not change the exit code, so a run in which no check applied to the vault exits
 `0`, the same as a run in which every check passed. A caller that looks only at
 the exit code cannot tell them apart and should read the summary line or the JSON.
 
-Exit 2 covers a `stellar` that cannot be started or is older than v28, a missing
-identity, and an address that is not a contract on testnet. Under
+Exit 2 covers, among others, a `stellar` that cannot be started or is older than
+v28, a missing identity, an address that is not a contract on the chosen network,
+and a contract without the SEP-56 functions the checks call. Under
 `--output json` this prints a single object instead of the usual array:
 
 ```json

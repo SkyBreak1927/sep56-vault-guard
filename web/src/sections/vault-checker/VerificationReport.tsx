@@ -3,12 +3,15 @@ import { CHECK_DEFS, CHECK_GROUPS, type CheckDef, type CheckStatus } from '@/con
 import { siteLinks } from '@/config/site'
 import { describeCheck, passCaveat } from '@/lib/findings'
 import { buildReport, downloadReport, summaryLines, type ReportFormat } from '@/lib/report'
+import { describeRunError } from '@/lib/runError'
 import type { CheckRun } from '@/lib/types'
 import { allSettled, countSettled, countStatuses, defsInGroup, formatDuration, useElapsed } from '@/lib/useCheckRun'
 import { CopyButton } from '@/components/CopyButton'
 import { AlertIcon, ArrowRightIcon, ChevronRightIcon, DownloadIcon } from '@/components/Icons'
 import { StatusBadge } from '@/components/StatusBadge'
 import { accentOutlineButton, fieldLabel, panel } from '@/components/styles'
+import { RunErrorPanel } from './RunErrorPanel'
+import { VaultSummaryCard } from './VaultSummaryCard'
 
 const FORMATS: { id: ReportFormat; label: string }[] = [
   { id: 'json', label: 'JSON' },
@@ -86,7 +89,10 @@ function RunBanner({ run }: { run: CheckRun }) {
   let title: string
   let tone: string
   let sub: string
-  if (run.phase === 'error') {
+  const known = run.phase === 'error' ? describeRunError(run) : null
+  if (known) {
+    ;({ status, title, tone, sub } = known)
+  } else if (run.phase === 'error') {
     status = 'fail'
     title = 'Run failed'
     tone = 'text-fail'
@@ -141,7 +147,7 @@ function RunBanner({ run }: { run: CheckRun }) {
       <div className="flex flex-col gap-space-xs text-body-md text-muted tabular-nums md:items-end md:text-right">
         <p>
           {duration} {run.phase === 'running' ? 'elapsed' : 'duration'} ·{' '}
-          Live Soroban testnet execution
+          {run.network === 'mainnet' ? 'Read-only on Mainnet, nothing sent' : 'Live Soroban testnet execution'}
         </p>
         {run.phase === 'done' && summaryLines(summary).slice(0, 2).map((line) => <p key={line}>{line}</p>)}
       </div>
@@ -332,7 +338,9 @@ export function VerificationReport({ run }: { run: CheckRun }) {
         <div className="flex flex-col gap-space-sm">
           <h3 className="text-headline-xl-mobile text-fg md:text-headline-xl">Verification report</h3>
           <div className="flex flex-wrap items-center gap-x-space-md gap-y-space-sm">
-            <span className="inline-flex h-7 items-center rounded border border-line bg-surface px-3 text-label-md text-fg">Testnet</span>
+            <span className="inline-flex h-7 items-center rounded border border-line bg-surface px-3 text-label-md text-fg">
+              {run.network === 'mainnet' ? 'Mainnet · Read-only' : 'Testnet'}
+            </span>
             {when && (
               <span className="text-body-md text-muted md:border-l md:border-line md:pl-space-md">
                 {done ? 'Completed' : 'Started'} {when}
@@ -374,6 +382,10 @@ export function VerificationReport({ run }: { run: CheckRun }) {
       </div>
 
       <RunBanner run={run} />
+
+      {run.phase === 'error' && <RunErrorPanel run={run} />}
+
+      {run.summary && <VaultSummaryCard summary={run.summary} />}
 
       {run.phase !== 'error' && (
         <div className="grid grid-cols-1 gap-space-xl lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-0">

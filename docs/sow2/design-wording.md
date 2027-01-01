@@ -5,6 +5,10 @@ Branch `sow2/wording-pass`, from `dev-sow2` at `2533410`. Context:
 `handoff.md` §5 ("Wording pass"), `design-report-schema.md`,
 `design-unsupported-interface.md` (the "Remediation needed" item).
 
+**Status since then:** built in #64 and #65, released in v0.6.0 on 1 Jan 2027. The text below
+is the design as it was written. What was built, with its differences, is in
+[`changelog.md`](changelog.md).
+
 **TERBUKTI** = read in the code at this commit. **BELUM** = inferred or not run.
 Line numbers are from `dev-sow2` at `2533410`.
 

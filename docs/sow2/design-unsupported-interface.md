@@ -3,6 +3,10 @@
 Status: **design only, no code changed.** Date: 2026-11-16. Branch
 `sow2/unsupported-interface`, from `dev-sow2` at `3f8c7d2`.
 
+**Status since then:** built in #57, released in v0.6.0 on 1 Jan 2027. The text below
+is the design as it was written. What was built, with its differences, is in
+[`changelog.md`](changelog.md).
+
 **TERBUKTI** = read in the code at that commit, or run in this session
 (read-only, Testnet). **BELUM** = inferred, or not run yet.
 

@@ -5,6 +5,10 @@ Status: **design only, no code changed.** Date: 2026-11-16. Branch
 `docs/sow2/changelog.md`, `design-unsupported-interface.md`,
 `design-approve-allowance.md`.
 
+**Status since then:** built in #59 and #74, released in v0.6.0 on 1 Jan 2027. The text below
+is the design as it was written. What was built, with its differences, is in
+[`changelog.md`](changelog.md).
+
 **TERBUKTI** = read in the code at that commit. **BELUM** = inferred or not
 run.
 

@@ -15,7 +15,7 @@ Within 30 days, Aegis Vault checks a deployed SEP-56 vault on Stellar Mainnet in
 - Success targets: a full read-only run against the Mainnet demo vault with its vault summary; evidence that the run submitted no transaction; existing Testnet fixtures return the same results as v0.5.0; a comparison of simulated results against real Testnet transaction results on the 6 reference vaults; an automated test showing the Mainnet code path never signs or submits a transaction.
 
 ## Deliverable 2: Report clarity and check reliability
-Status: done on dev-sow2, not on main.
+Status: done, on main and released in v0.6.0 (1 Jan 2027).
 - Unsupported interface detected at the start of a run and reported as such; structured reason field (JSON and Markdown) with the raw error text in a separate field; each row labelled with its mode and SEP-56 draft version; approve and allowance called with the parameter names from the contract spec (the SOW says "positionally"; Stellar CLI v28 has no positional arguments); constructor parameter names documented; at least one custom-token vault recorded per check (ran, or could not run because the simulation needs a token balance); a wording pass.
 - Success targets: unsupported-interface case reproduced on the two negative-test contracts; the approve/allowance fix shown on a fixture with SEP-41 parameter names; one custom-token vault run in the coverage matrix, whatever the outcome; a changelog of each tester request and what was done.
 

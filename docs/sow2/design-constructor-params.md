@@ -5,6 +5,10 @@ Branch `sow2/constructor-docs`, from `dev-sow2` at `083a732`. Network:
 **Testnet only**. Request: Feng, document the constructor parameter names the
 security checks need.
 
+**Status since then:** built in #63 (documents) and #81 (`constructor_mismatch`), released in v0.6.0 on 1 Jan 2027. The text below
+is the design as it was written. What was built, with its differences, is in
+[`changelog.md`](changelog.md).
+
 **TERBUKTI** = read in the code at this commit, or run on Testnet in this work.
 **BELUM** = inferred, or not run end to end.
 

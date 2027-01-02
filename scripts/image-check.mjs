@@ -144,9 +144,12 @@ async function main() {
   // The control: when only the checker is killed, its `stellar` stays. Without
   // this the two tests below could pass on processes that end by themselves.
   await post('198.51.100.3', POSITIVE_CONTROL.vault, 'mainnet');
-  const hanging = await until('a hanging stellar', 10_000, () => {
+  // Not one of the short commands the checker starts with.
+  const hanging = await until('a hanging stellar', 15_000, async () => {
+    const { stellar } = processes();
+    await sleep(1500);
     const now = processes();
-    return now.stellar.length && now;
+    return now.stellar.length && now.stellar.join() === stellar.join() && now;
   });
   execFileSync('sudo', ['kill', '-9', ...hanging.cli]);
   await sleep(2000);

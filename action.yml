@@ -1,0 +1,74 @@
+name: Aegis Vault checks
+description: Runs the 11 Aegis Vault checks (SEP-56 conformance and security) against a tokenized vault on Stellar.
+branding:
+  icon: shield
+  color: orange
+
+# Read docs/GITHUB_ACTION.md first: on Testnet, 7 of the checks CHANGE the
+# state of the vault. On Mainnet the vault is only read and simulated.
+inputs:
+  vault:
+    description: The contract address of the vault (C…).
+    required: true
+  network:
+    description: "`testnet` (changes the state of the vault) or `mainnet` (read only)."
+    default: testnet
+  fail-on-fail:
+    description: "`true` ends the step with exit code 1 when a check is FAIL. `false` lets the job go on; the output `exit-code` still says 1. Exit codes 2 and 3 always end the step."
+    default: 'true'
+  rpc-url:
+    description: Mainnet only, required there. The RPC endpoint; give it as a secret when it holds a key.
+    default: ''
+  source-address:
+    description: Mainnet only, required there. The public key (G…) the calls are simulated from.
+    default: ''
+  depositor:
+    description: Mainnet only. A public key (G…) that holds the underlying asset, for `deposit` and `mint`.
+    default: ''
+  holder:
+    description: Mainnet only. A public key (G…) that holds shares, for `withdraw` and `redeem`.
+    default: ''
+  artifact-name:
+    description: The name of the uploaded report. Set it when one workflow checks the same vault twice.
+    default: ''
+
+outputs:
+  exit-code:
+    description: "The exit code of the checker: 0 no FAIL and nothing inconclusive, 1 a FAIL, 2 not run, 3 no FAIL but something inconclusive."
+    value: ${{ steps.run.outputs.exit-code }}
+  report-dir:
+    description: The folder with report.json, report.md and summary.json.
+    value: ${{ steps.run.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    # No input is ever written into a script: `${{ }}` only fills `env:` and
+    # `with:`, and the scripts check every value before they use it.
+    - id: run
+      shell: bash
+      env:
+        INPUT_VAULT: ${{ inputs.vault }}
+        INPUT_NETWORK: ${{ inputs.network }}
+        INPUT_FAIL_ON_FAIL: ${{ inputs.fail-on-fail }}
+        INPUT_RPC_URL: ${{ inputs.rpc-url }}
+        INPUT_SOURCE_ADDRESS: ${{ inputs.source-address }}
+        INPUT_DEPOSITOR: ${{ inputs.depositor }}
+        INPUT_HOLDER: ${{ inputs.holder }}
+        INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/run.sh"
+
+    - if: always() && steps.run.outputs.report-dir != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.run.outputs.artifact-name }}
+        path: ${{ steps.run.outputs.report-dir }}
+        if-no-files-found: error
+
+    # Last, so a FAIL never costs the report.
+    - if: always() && steps.run.outputs.exit-code != ''
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+        INPUT_FAIL_ON_FAIL: ${{ inputs.fail-on-fail }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/finish.sh"

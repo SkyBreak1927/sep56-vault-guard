@@ -28,7 +28,8 @@ function run(script, env = {}, args = []) {
   fake('sep56-vault-guard', `printf '%s\\n' "$@" > '${dir}/args'; echo "\${AEGIS_MAINNET_RPC_URL:-none}" > '${dir}/rpc'
 while [ $# -gt 0 ]; do case "$1" in --status-file) echo '{}' > "$2";; --summary-file) echo '{}' > "$2";; esac; shift; done
 echo '# Report'; echo '::set-output name=from-the-vault::x'; exit "\${FAKE_EXIT:-0}"`)
-  fake('stellar', `echo "$*" >> '${dir}/stellar'; [ "$2" = fund ] && [ -n "\${FAKE_NO_FUNDS:-}" ] && exit 1; echo secret > "$XDG_CONFIG_HOME/$3"`)
+  // One file per call: the seven accounts are made at the same time.
+  fake('stellar', `echo "$*" > "${dir}/stellar-$2-$3"; [ "$2" = fund ] && [ -n "\${FAKE_NO_FUNDS:-}" ] && exit 1; echo secret > "$XDG_CONFIG_HOME/$3"`)
   fake('curl', `while [ $# -gt 0 ]; do [ "$1" = -o ] && echo 'not the release' > "$2"; shift; done`)
   fake('sleep', '')
   const result = spawnSync('bash', [posix(path.join(HERE, script)), ...args.map((a) => a.replace('DIR', dir))], {
@@ -48,7 +49,8 @@ echo '# Report'; echo '::set-output name=from-the-vault::x'; exit "\${FAKE_EXIT:
   })
   const read = (name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8') : '')
   const outputs = Object.fromEntries(read('output').split('\n').filter(Boolean).map((line) => line.split(/=(.*)/s).slice(0, 2)))
-  return { dir, status: result.status, log: result.stdout + result.stderr, outputs, read }
+  const calls = (prefix) => fs.readdirSync(dir).filter((name) => name.startsWith(prefix))
+  return { dir, calls, status: result.status, log: result.stdout + result.stderr, outputs, read }
 }
 
 const mainnet = { INPUT_NETWORK: 'mainnet', INPUT_RPC_URL: 'https://rpc.example.org/key', INPUT_SOURCE_ADDRESS: SOURCE }
@@ -73,7 +75,8 @@ test('the last step passes the exit code on, and fail-on-fail changes only FAIL'
 
 test('on Testnet seven accounts are made, and their keys are gone afterwards', () => {
   const r = run('run.sh')
-  assert.equal(r.read('stellar').split('\n').filter((l) => l.startsWith('keys generate')).length, 7)
+  assert.equal(r.calls('stellar-generate-').length, 7)
+  assert.equal(r.calls('stellar-fund-').length, 7)
   assert.doesNotMatch(r.read('args'), /mainnet|skip-security-copy/)
   const work = path.dirname(r.outputs['report-dir'])
   assert.deepEqual(fs.readdirSync(work).filter((name) => ['config', 'data'].includes(name)), [])
@@ -87,7 +90,7 @@ test('on Testnet seven accounts are made, and their keys are gone afterwards', (
 test('on Mainnet no account is made, the copy is left out and the RPC address stays off the command line', () => {
   const r = run('run.sh', { ...mainnet, INPUT_DEPOSITOR: SOURCE })
   assert.equal(r.status, 0, r.log)
-  assert.equal(r.read('stellar'), '')
+  assert.deepEqual(r.calls('stellar-'), [])
   const args = r.read('args').split('\n')
   assert.deepEqual(args.slice(0, 9), ['--vault', VAULT, '--network', 'mainnet', '--source-address', SOURCE, '--skip-security-copy', '--depositor', SOURCE])
   assert.doesNotMatch(r.read('args'), /example|--holder/)

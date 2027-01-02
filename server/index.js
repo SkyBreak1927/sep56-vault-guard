@@ -12,6 +12,7 @@ const rateLimit = require('express-rate-limit');
 const { accountsEnv, prepareAccounts } = require('./accounts');
 const { SECRET_MESSAGE, containsSecret, encodeAddress, isAddress } = require('./input');
 const { createLane } = require('./queue');
+const { asksForPrivacy, createRecorder, isUuid, visitOf } = require('./recorder');
 const { createRpcGateway } = require('./rpc');
 
 const PORT = process.env.PORT || 3000;
@@ -218,6 +219,9 @@ const BUILD_META = {
 };
 console.log(`Build: cli_version=${BUILD_META.cli_version} cli_commit=${BUILD_META.cli_commit}`);
 
+// Off unless RECORDING_ENABLED is 'true' and the database is configured.
+const recorder = createRecorder({ env: process.env });
+
 // In-memory job store: jobId -> { status: 'processing'|'complete'|'error',
 // result?, checks?, error?, createdAt, statusFilePath }. Fine for this
 // scale — a single instance, no need to survive restarts, and swept on a
@@ -266,6 +270,7 @@ function startRun(lane, { slot, job }) {
     clearTimeout(stallGuard);
     // Frees the vault and the visitor too: both are held by the job in the slot.
     lane.release(slot);
+    if (job.recorded) recorder.finished(job.jobId, jobs.get(job.jobId), BUILD_META);
     if (why) console.log(`[${new Date().toISOString()}] [job ${job.jobId}] slot ${slot.id} released: ${why}`);
     pump(lane);
   };
@@ -356,6 +361,27 @@ app.get('/health', (_req, res) => {
   // Only with more than one slot configured: how many have opened.
   if (TESTNET_SLOTS > 1) body.testnet_slots = { configured: TESTNET_SLOTS, ready: testnetSlots.filter((slot) => slot.ready).length };
   res.json(body);
+});
+
+// Whether checks and visits are recorded. The web shows its notice only when they
+// are, and only a request from a page that shows it is recorded.
+app.get('/api/recording', (_req, res) => res.set('cache-control', 'no-store').json({ enabled: recorder.enabled }));
+
+const visitLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60 * VISITORS_PER_ADDRESS,
+  keyGenerator: visitorOf,
+  standardHeaders: false,
+  legacyHeaders: false,
+});
+
+// Sent as text, because a page that is being closed cannot wait for the extra
+// request a browser makes before it sends JSON to another site. Always the same
+// answer: the page has no use for another one.
+app.post('/api/visit', visitLimiter, express.text({ type: () => true, limit: '2kb' }), (req, res) => {
+  const row = recorder.enabled && visitOf(req.body, req.headers);
+  if (row) recorder.visited(row);
+  res.status(204).end();
 });
 
 // Reads and parses a CLI --status-file snapshot, returning its `checks`
@@ -601,7 +627,23 @@ app.post('/api/check', checkLimiter, (req, res) => {
     }
     accounts[name] = value;
   }
+
+  // What is recorded of this request. Nothing, unless the page it came from said
+  // so to the visitor (`recording_notice`).
+  const noticed = recorder.enabled && body.recording_notice === true;
+  const from = noticed && {
+    token: /^Bearer (\S+)$/.exec(req.get('authorization') || '')?.[1],
+    session: isUuid(body.session) && !asksForPrivacy(req.headers) ? body.session : null,
+  };
+  const turnedAway = (reason) => noticed && recorder.refused({ network, reason, ...from });
+  const accepted = (job, joined) => {
+    if (!noticed) return;
+    recorder.requested({ job, first: !job.recorded, joined, ...from });
+    job.recorded = true;
+  };
+
   if (network === 'mainnet' && !(mainnetRpcUrl() && rpcGatewayUrl)) {
+    turnedAway('mainnet_unavailable');
     return res
       .status(ERROR_KINDS.mainnet_unavailable.http)
       .json(failure('mainnet_unavailable', 'Mainnet checks are not set up on this server.'));
@@ -624,6 +666,7 @@ app.post('/api/check', checkLimiter, (req, res) => {
   const same = lane.jobs().find((job) => sameInputs(job, request));
   if (same) {
     const { startedAt } = jobs.get(same.jobId);
+    accepted(same, true);
     return answer(same.jobId, { joined: true, ...(startedAt && { started_at: new Date(startedAt).toISOString() }) });
   }
 
@@ -633,6 +676,7 @@ app.post('/api/check', checkLimiter, (req, res) => {
   const visitor = visitorOf(req);
   const held = Object.values(lanes).flatMap((each) => each.jobs()).filter((job) => job.visitor === visitor);
   if (held.length >= VISITORS_PER_ADDRESS) {
+    turnedAway('already_running');
     return res.status(429).json({
       error:
         VISITORS_PER_ADDRESS === 1
@@ -643,6 +687,7 @@ app.post('/api/check', checkLimiter, (req, res) => {
   }
 
   if (lane.isFull()) {
+    turnedAway('queue_full');
     return res.status(503).json({
       error: 'The checker is busy — too many checks are already waiting. Please try again in a few minutes.',
       error_kind: 'queue_full',
@@ -652,12 +697,16 @@ app.post('/api/check', checkLimiter, (req, res) => {
 
   const jobId = randomUUID();
   const statusFilePath = path.join(STATUS_DIR, `${jobId}.json`);
-  jobs.set(jobId, { status: 'processing', createdAt: Date.now(), statusFilePath, network });
+  const createdAt = Date.now();
+  jobs.set(jobId, { status: 'processing', createdAt, statusFilePath, network });
 
   // Queued rather than started directly, so that the lane decides what may run.
   // `pump` starts this one immediately when a slot is free, which is the common
   // case.
-  lane.add({ jobId, ...request, statusFilePath, visitor });
+  const job = { jobId, ...request, statusFilePath, visitor, createdAt };
+  lane.add(job);
+  // Before the run can end, so that its end is stored too.
+  accepted(job, false);
   pump(lane);
   return answer(jobId);
 });
@@ -719,7 +768,7 @@ if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Aegis Vault server listening on port ${PORT}`);
     console.log(
-      `Slots: testnet=${TESTNET_SLOTS} mainnet=${MAINNET_SLOTS}; visitors per address: ${VISITORS_PER_ADDRESS}; Mainnet RPC: ${MAINNET_RPC_PER_SECOND} calls per second`
+      `Recording: ${recorder.enabled ? 'on' : 'off'}. Slots: testnet=${TESTNET_SLOTS} mainnet=${MAINNET_SLOTS}; visitors per address: ${VISITORS_PER_ADDRESS}; Mainnet RPC: ${MAINNET_RPC_PER_SECOND} calls per second`
     );
     openSlots();
   });

@@ -3,6 +3,7 @@ import { CHECK_DEFS } from '@/config/checks'
 import { buildReport, downloadReport } from '../report'
 import { summaryLines, summaryTitle } from '../report'
 import type { CheckRun, CheckState } from '../types'
+import type { ApiVaultSummary } from '@/services/api'
 import { emptySummary, fullSummary } from './summaryFixtures'
 
 const T0 = Date.parse('2026-01-01T00:00:00Z')
@@ -249,6 +250,18 @@ describe('downloadReport', () => {
         '## Core function checks',
       ].join('\n'),
     )
+  })
+
+  it('writes the asset type as the CLI report does', async () => {
+    const issuer = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
+    const rowOf = async (patch: Partial<ApiVaultSummary>) => {
+      downloadReport(makeRun({ summary: { ...fullSummary, ...patch } }), 'md')
+      return (await blob!.text()).split('\n').find((line) => line.startsWith('| Asset type'))
+    }
+    expect(await rowOf({ asset_type: 'stellar_asset', asset_code: 'USDC', asset_issuer: issuer })).toBe(`| Asset type | Stellar asset contract (SAC): USDC, issued by ${issuer} |`)
+    expect(await rowOf({ asset_type: 'custom' })).toBe('| Asset type | Custom token contract |')
+    expect(await rowOf({ asset_type: 'unknown', unavailable: { asset_type: 'why' } })).toBe('| Asset type | unknown: why |')
+    expect(await rowOf({})).toBeUndefined()
   })
 
   it('says why a summary field is missing', async () => {

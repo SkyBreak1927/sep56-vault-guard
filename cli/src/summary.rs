@@ -45,6 +45,14 @@ pub struct VaultSummary {
     pub mode: &'static str,
     /// `query_asset` on the vault.
     pub underlying_asset: Option<String>,
+    /// What kind of contract the underlying asset is.
+    pub asset_type: AssetType,
+    /// The code of a Stellar asset (`XLM` for the native one); `null` for any
+    /// other type.
+    pub asset_code: Option<String>,
+    /// The issuer of a Stellar asset; `null` for the native one and for any
+    /// other type.
+    pub asset_issuer: Option<String>,
     /// `symbol` on the underlying asset.
     pub asset_symbol: Option<String>,
     /// `decimals` on the underlying asset.
@@ -58,8 +66,23 @@ pub struct VaultSummary {
     /// `convert_to_assets(10^vault_decimals)`: the assets one whole share is
     /// worth, formatted with the asset's decimals.
     pub share_price: Option<Amount>,
-    /// For every field above that is `null`: why. Field names as keys.
+    /// For every value above that could not be read: why. Field names as keys.
+    /// `asset_type` is here when it is `unknown`.
     pub unavailable: std::collections::BTreeMap<&'static str, String>,
+}
+
+/// Who wrote the code of the underlying asset's contract: the network (a
+/// Stellar Asset Contract, SAC) or somebody else. It says nothing about the
+/// quality of either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetType {
+    /// The network's built-in contract for a Stellar asset.
+    StellarAsset,
+    /// A contract with Wasm code of its own.
+    Custom,
+    /// Neither could be shown.
+    Unknown,
 }
 
 /// The largest number of decimals for which `10^decimals` fits an `i128`.
@@ -154,6 +177,53 @@ async fn field<T>(
     }
 }
 
+/// A Stellar asset as its SAC names it: `native`, or `CODE:ISSUER`. `None` for
+/// any other text. The text comes from the contract, so only these forms may
+/// go on to a command.
+fn parse_asset(name: &str) -> Option<(String, Option<String>)> {
+    if name == "native" {
+        return Some(("XLM".to_string(), None));
+    }
+    let (code, issuer) = name.split_once(':')?;
+    let code_ok = (1..=12).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric());
+    (code_ok && crate::net::is_public_key(issuer)).then(|| (code.to_string(), Some(issuer.to_string())))
+}
+
+/// The type of the asset contract, with the code and issuer of a Stellar asset.
+///
+/// A contract with a Wasm hash is a custom token, whatever it calls itself. A
+/// SAC has no Wasm, and the network derives its address from the asset's code
+/// and issuer. So the name a contract gives is only a claim: it counts when the
+/// address derived from it is the contract's own. Anything else is `Err`.
+async fn asset_type(ctx: &ReadContext, asset: &str) -> Result<(AssetType, Option<String>, Option<String>), String> {
+    let command = |words: &[&str]| -> Vec<String> {
+        words.iter().map(|w| w.to_string()).chain(ctx.network_flags.iter().cloned()).collect()
+    };
+    // The command also fails for a contract that is a SAC, so a failure alone
+    // says nothing; the address below decides.
+    if let Ok(hash) = run_stellar(&command(&["contract", "info", "hash", "--id", asset, "--quiet"])).await {
+        let hash = hash.trim();
+        return if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            Ok((AssetType::Custom, None, None))
+        } else {
+            Err("the code hash of the underlying asset could not be understood".to_string())
+        };
+    }
+    let name = read(ctx, asset, "underlying asset", "name", &[]).await?;
+    let Some((code, issuer)) = as_text(&name).as_deref().and_then(parse_asset) else {
+        return Err("no code hash could be read, and the contract does not name a Stellar asset".to_string());
+    };
+    let id = issuer.as_ref().map_or("native".to_string(), |issuer| format!("{code}:{issuer}"));
+    let derived = run_stellar(&command(&["contract", "id", "asset", "--asset", &id, "--quiet"]))
+        .await
+        .map_err(|_| "the address of the Stellar asset it names could not be derived".to_string())?;
+    if derived.trim() == asset {
+        Ok((AssetType::StellarAsset, Some(code), issuer))
+    } else {
+        Err("no code hash could be read, and the address is not that of the Stellar asset it names".to_string())
+    }
+}
+
 /// Reads the summary of `vault`. Never fails: what cannot be read is `null`.
 pub async fn read_summary(vault: &str, ctx: &ReadContext) -> VaultSummary {
     let mut unavailable = std::collections::BTreeMap::new();
@@ -171,6 +241,14 @@ pub async fn read_summary(vault: &str, ctx: &ReadContext) -> VaultSummary {
             (None, None)
         }
     };
+    let found = match &underlying_asset {
+        Some(asset) => asset_type(ctx, asset).await,
+        None => Err("the underlying asset is unknown".to_string()),
+    };
+    let (asset_type, asset_code, asset_issuer) = found.unwrap_or_else(|why| {
+        u.insert("asset_type", why);
+        (AssetType::Unknown, None, None)
+    });
     let vault_decimals = field(ctx, u, "vault_decimals", Call { contract: vault, role: "vault", function: "decimals", args: &[] }, as_u32).await;
     let total_assets = field(ctx, u, "total_assets", Call { contract: vault, role: "vault", function: "total_assets", args: &[] }, as_i128)
         .await
@@ -202,6 +280,9 @@ pub async fn read_summary(vault: &str, ctx: &ReadContext) -> VaultSummary {
         network: ctx.network_name,
         mode: ctx.mode,
         underlying_asset,
+        asset_type,
+        asset_code,
+        asset_issuer,
         asset_symbol,
         asset_decimals,
         vault_decimals,
@@ -232,8 +313,15 @@ pub fn rows(summary: &VaultSummary) -> Vec<(&'static str, String)> {
         None => missing(key),
     };
     let symbol = summary.asset_symbol.as_deref();
+    let asset_type = match (summary.asset_type, &summary.asset_code, &summary.asset_issuer) {
+        (AssetType::StellarAsset, Some(code), Some(issuer)) => format!("Stellar asset contract (SAC): {code}, issued by {issuer}"),
+        (AssetType::StellarAsset, _, _) => "Stellar asset contract (SAC): XLM, native".to_string(),
+        (AssetType::Custom, _, _) => "Custom token contract".to_string(),
+        (AssetType::Unknown, _, _) => format!("unknown: {}", summary.unavailable.get("asset_type").map_or("not read", String::as_str)),
+    };
     vec![
         ("Underlying asset", text(&summary.underlying_asset, "underlying_asset")),
+        ("Asset type", asset_type),
         ("Asset symbol", text(&summary.asset_symbol, "asset_symbol")),
         ("Asset decimals", number(summary.asset_decimals, "asset_decimals")),
         ("Vault decimals", number(summary.vault_decimals, "vault_decimals")),
@@ -275,8 +363,15 @@ mod tests {
         }
     }
 
-    /// The function name after `--` and the contract id.
+    /// The function name after `--` and the contract id; `hash` and `id asset`
+    /// for the two commands that are not an invoke.
     fn call(args: &[String]) -> (String, String) {
+        if args[1] == "id" {
+            return (args[args.iter().position(|a| a == "--asset").unwrap() + 1].clone(), "id asset".to_string());
+        }
+        if args[1] == "info" {
+            return (args[args.iter().position(|a| a == "--id").unwrap() + 1].clone(), "hash".to_string());
+        }
         let id = args[args.iter().position(|a| a == "--id").unwrap() + 1].clone();
         let function = args[args.iter().position(|a| a == "--").unwrap() + 1].clone();
         (id, function)
@@ -287,6 +382,7 @@ mod tests {
         let (id, function) = call(args);
         let out = match (id == ASSET, function.as_str()) {
             (false, "query_asset") => format!("\"{ASSET}\""),
+            (true, "hash") => "6e1d1def3804d69716d5cf3be19479a63dd651935204aea1347e5ab2f17f3ac7".to_string(),
             (true, "symbol") => "\"BLND\"".to_string(),
             (true, "decimals") => "7".to_string(),
             (false, "decimals") => "10".to_string(),
@@ -329,9 +425,10 @@ mod tests {
         assert_eq!(s.total_assets, Some(Amount { raw: "40031000".into(), formatted: Some("4.0031000".into()) }));
         assert_eq!(s.total_supply, Some(Amount { raw: "40031000000".into(), formatted: Some("4.0031000000".into()) }));
         assert_eq!(s.share_price, Some(Amount { raw: "10000000".into(), formatted: Some("1.0000000".into()) }));
+        assert_eq!(s.asset_type, AssetType::Custom);
         assert!(s.unavailable.is_empty());
-        assert_eq!(calls.len(), 7);
-        for args in &calls {
+        assert_eq!(calls.len(), 8);
+        for args in calls.iter().filter(|a| a[1] == "invoke") {
             assert!(args.contains(&"--send=no".to_string()) && args.contains(&"--quiet".to_string()), "{args:?}");
             assert!(args.windows(2).any(|w| w == ["--network", "testnet"]), "{args:?}");
             assert!(args.windows(2).any(|w| w == ["--source-account", "alice"]), "{args:?}");
@@ -349,6 +446,95 @@ mod tests {
         assert_eq!(json["total_assets"]["raw"], "40031000");
         assert_eq!(json["share_price"]["formatted"], "1.0000000");
         assert_eq!(json["unavailable"], serde_json::json!({}));
+        assert_eq!(json["asset_type"], "custom");
+        assert_eq!(json["asset_code"], Value::Null);
+        assert_eq!(json["asset_issuer"], Value::Null);
+    }
+
+    const ISSUER: &str = SOURCE;
+
+    /// A vault whose asset calls itself `name`. `hash` is what the code hash
+    /// read answers; `derived` the address of the Stellar asset of that name.
+    fn with_asset(ctx: ReadContext, name: &'static str, hash: Option<&'static str>, derived: Option<&'static str>) -> (VaultSummary, Vec<Vec<String>>) {
+        let failed = || RpcError::CommandFailed { exit_code: Some(1), stderr: "error".to_string() };
+        testing::install(move |args: &[String]| match call(args).1.as_str() {
+            "hash" => hash.map(str::to_string).ok_or_else(failed),
+            "name" => Ok(format!("\"{name}\"")),
+            "id asset" => derived.map(str::to_string).ok_or_else(failed),
+            _ => blind(args),
+        });
+        (run(ctx), testing::take_calls())
+    }
+
+    fn type_row(s: &VaultSummary) -> String {
+        rows(s).into_iter().find(|(label, _)| *label == "Asset type").unwrap().1
+    }
+
+    #[test]
+    fn the_native_asset_contract_is_a_stellar_asset_without_an_issuer() {
+        for ctx in [testnet(), mainnet()] {
+            let (s, calls) = with_asset(ctx, "native", None, Some(ASSET));
+            assert_eq!((s.asset_type, s.asset_code.as_deref(), s.asset_issuer.as_deref()), (AssetType::StellarAsset, Some("XLM"), None));
+            assert!(s.unavailable.is_empty());
+            assert_eq!(type_row(&s), "Stellar asset contract (SAC): XLM, native");
+            assert!(calls.iter().all(|c| crate::net::mainnet_policy(c).is_ok()));
+        }
+    }
+
+    #[test]
+    fn a_classic_asset_contract_shows_its_code_and_issuer() {
+        let name = "USDC:GBVI2LKJ6MP2QAHQGCTIHLZSHUSFZ27JFRXOKCJ7OCJOKN3OGLX6AUW7";
+        let (s, calls) = with_asset(testnet(), name, None, Some(ASSET));
+        assert_eq!((s.asset_type, s.asset_code.as_deref(), s.asset_issuer.as_deref()), (AssetType::StellarAsset, Some("USDC"), Some(ISSUER)));
+        assert_eq!(type_row(&s), format!("Stellar asset contract (SAC): USDC, issued by {ISSUER}"));
+        assert!(calls.iter().any(|c| call(c) == (name.to_string(), "id asset".to_string())));
+    }
+
+    #[test]
+    fn a_contract_with_its_own_code_is_custom_whatever_it_calls_itself() {
+        // Even where the derived address would match, which cannot happen.
+        let (s, calls) = with_asset(testnet(), "native", Some("6e1d1def3804d69716d5cf3be19479a63dd651935204aea1347e5ab2f17f3ac7"), Some(ASSET));
+        assert_eq!((s.asset_type, s.asset_code, s.asset_issuer), (AssetType::Custom, None, None));
+        assert!(!calls.iter().any(|c| call(c).1 == "name"), "the name is not even read");
+    }
+
+    #[test]
+    fn what_cannot_be_shown_is_unknown_with_a_reason() {
+        // An imitator while the hash read fails: the derived address differs.
+        let (s, _) = with_asset(testnet(), "native", None, Some(VAULT));
+        assert_eq!((s.asset_type, s.asset_code.as_deref()), (AssetType::Unknown, None));
+        assert!(s.unavailable["asset_type"].contains("the address is not that of the Stellar asset it names"));
+        assert!(type_row(&s).starts_with("unknown: "));
+        assert_eq!(serde_json::to_value(&s).unwrap()["asset_type"], "unknown");
+        // The address cannot be derived, or the hash is not one.
+        assert_eq!(with_asset(testnet(), "native", None, None).0.asset_type, AssetType::Unknown);
+        assert_eq!(with_asset(testnet(), "native", Some("?"), Some(ASSET)).0.asset_type, AssetType::Unknown);
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_stellar_asset_never_reaches_a_command() {
+        for name in ["Blind Asset", "USDC:alias", "--help", "US DC:G", "TOOLONGCODE123:GBVI2LKJ6MP2QAHQGCTIHLZSHUSFZ27JFRXOKCJ7OCJOKN3OGLX6AUW7", ":", ""] {
+            let (s, calls) = with_asset(testnet(), name, None, Some(ASSET));
+            assert_eq!(s.asset_type, AssetType::Unknown, "{name}");
+            assert!(!calls.iter().any(|c| c[1] == "id"), "{name}");
+        }
+    }
+
+    /// The four kinds on real Testnet, reads only. `AEGIS_IMITATOR` is a
+    /// contract with its own code whose `name` is `native`.
+    #[test]
+    #[ignore = "reads from Testnet"]
+    fn asset_types_on_testnet() {
+        let imitator = std::env::var("AEGIS_IMITATOR").expect("AEGIS_IMITATOR");
+        let usdc_issuer = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+        let found = |asset: &str| tokio::runtime::Runtime::new().unwrap().block_on(asset_type(&testnet(), asset));
+        assert_eq!(found("CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"), Ok((AssetType::StellarAsset, Some("XLM".into()), None)));
+        assert_eq!(
+            found("CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"),
+            Ok((AssetType::StellarAsset, Some("USDC".into()), Some(usdc_issuer.into())))
+        );
+        assert_eq!(found(ASSET), Ok((AssetType::Custom, None, None)));
+        assert_eq!(found(&imitator), Ok((AssetType::Custom, None, None)));
     }
 
     #[test]
@@ -374,7 +560,8 @@ mod tests {
         assert_eq!(s.unavailable["underlying_asset"], "`query_asset` on the vault could not be read (unclassified_error)");
         assert_eq!(s.unavailable["asset_symbol"], "the underlying asset is unknown");
         assert!(s.unavailable["total_supply"].starts_with("`total_supply` on the vault could not be read"));
-        assert_eq!(s.unavailable.len(), 4);
+        assert_eq!(s.unavailable["asset_type"], "the underlying asset is unknown");
+        assert_eq!(s.unavailable.len(), 5);
         let rows = rows(&s);
         assert!(rows.iter().any(|(l, v)| *l == "Total assets" && v == "raw 40031000 (decimals unknown)"));
         assert!(rows.iter().any(|(l, v)| *l == "Underlying asset" && v.starts_with("unavailable: `query_asset`")));
@@ -418,10 +605,13 @@ mod tests {
         let calls = testing::take_calls();
         assert_eq!(s.network, "mainnet");
         assert!(s.unavailable.is_empty(), "{:?}", s.unavailable);
-        assert_eq!(calls.len(), 7, "every read reached the runner, so the gate allowed it");
+        assert_eq!(calls.len(), 8, "every read reached the runner, so the gate allowed it");
         for args in &calls {
             assert!(crate::net::mainnet_policy(args).is_ok(), "{args:?}");
             assert!(!crate::net::is_testnet_class(args));
+            if args[1] == "info" {
+                continue;
+            }
             assert_eq!(args.iter().filter(|a| a.starts_with("--send")).collect::<Vec<_>>(), ["--send=no"]);
             assert!(args.windows(2).any(|w| w == ["--source-account", SOURCE]));
             for forbidden in ["--build-only", "--view", "--sign-with-key", "--sign-with-lab", "--sign-with-ledger"] {
@@ -453,6 +643,7 @@ mod tests {
         assert!(block.contains("  Total assets: 4.0031000 BLND (raw 40031000)\n"));
         assert!(block.contains("  Share price (assets per 1 share): 1.0000000 BLND (raw 10000000)\n"));
         assert!(block.contains("  Total supply (shares): 4.0031000000 (raw 40031000000)\n"));
-        assert_eq!(block.lines().count(), 8);
+        assert!(block.contains("  Asset type: Custom token contract\n"));
+        assert_eq!(block.lines().count(), 9);
     }
 }

@@ -110,9 +110,10 @@ const codeSpan = (text: string) => (/[`\r\n]/.test(text) ? escapeMd(text) : `\`$
 /** The CLI's `## Vault summary` table; nothing without a summary. */
 function vaultSummaryLines(summary: Report['vault_summary']) {
   if (!summary) return []
-  const rows = summaryRows(summary).map(({ id, label, value, raw, reason }) => {
+  const rows = summaryRows(summary).map(({ id, label, value, raw, issuer, reason }) => {
     if (value === null) return `| ${label} | ${escapeMd(`unavailable: ${reason}`)} |`
     if (id === 'underlying_asset') return `| ${label} | ${codeSpan(value)} |`
+    if (id === 'asset_type') return `| ${label} | ${escapeMd(value + (issuer ? `, issued by ${issuer}` : '') + (reason ? `: ${reason}` : ''))} |`
     return `| ${label} | ${escapeMd(raw ? `${value} (raw ${raw})` : value)} |`
   })
   return [

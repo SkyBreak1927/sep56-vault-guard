@@ -1,14 +1,32 @@
 import type { ApiAmount, ApiVaultSummary } from '@/services/api'
 
 export interface SummaryRow {
-  id: 'underlying_asset' | 'asset_symbol' | 'asset_decimals' | 'vault_decimals' | 'total_assets' | 'total_supply' | 'share_price'
+  id: 'underlying_asset' | 'asset_type' | 'asset_symbol' | 'asset_decimals' | 'vault_decimals' | 'total_assets' | 'total_supply' | 'share_price'
   /** The same label the CLI's report uses. */
   label: string
   /** null when the value could not be read; `reason` then says why. */
   value: string | null
+  /** Who issued the asset, when `value` names a Stellar asset that has an issuer. */
+  issuer?: string
   /** The on-chain integer, when `value` is that number with decimals applied. */
   raw?: string
   reason?: string
+}
+
+/** Whether the asset is a Stellar asset contract. Nothing from a backend that does not say. */
+function assetType(summary: ApiVaultSummary): SummaryRow[] {
+  const base = { id: 'asset_type', label: 'Asset type' } as const
+  const { asset_code: code, asset_issuer: issuer } = summary
+  switch (summary.asset_type) {
+    case 'stellar_asset':
+      return [issuer ? { ...base, value: `Stellar asset contract (SAC): ${code}`, issuer } : { ...base, value: 'Stellar asset contract (SAC): XLM, native' }]
+    case 'custom':
+      return [{ ...base, value: 'Custom token contract' }]
+    case 'unknown':
+      return [{ ...base, value: 'unknown', reason: summary.unavailable?.asset_type ?? 'not read' }]
+    default:
+      return []
+  }
 }
 
 /** The rows of the vault summary, in the order of the CLI's report (`rows` in cli/src/summary.rs). */
@@ -24,6 +42,7 @@ export function summaryRows(summary: ApiVaultSummary): SummaryRow[] {
 
   return [
     row('underlying_asset', 'Underlying asset', text(summary.underlying_asset)),
+    ...assetType(summary),
     row('asset_symbol', 'Asset symbol', text(summary.asset_symbol)),
     row('asset_decimals', 'Asset decimals', text(summary.asset_decimals)),
     row('vault_decimals', 'Vault decimals', text(summary.vault_decimals)),

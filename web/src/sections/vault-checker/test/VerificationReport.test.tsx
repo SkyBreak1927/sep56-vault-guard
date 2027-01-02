@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CHECK_DEFS } from '@/config/checks'
 import { emptySummary, fullSummary } from '@/lib/test/summaryFixtures'
 import type { CheckRun, RunError } from '@/lib/types'
-import type { ApiErrorKind } from '@/services/api'
+import type { ApiErrorKind, ApiVaultSummary } from '@/services/api'
 import { VerificationReport } from '../VerificationReport'
 
 afterEach(cleanup)
@@ -42,6 +42,33 @@ describe('vault summary card', () => {
     expect(within(card).getByRole('button', { name: 'Copy asset address' })).toBeTruthy()
     const firstCheck = screen.getByRole('button', { name: new RegExp(CHECK_DEFS[0].name) })
     expect(card.compareDocumentPosition(firstCheck) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('says what kind of contract the asset is', () => {
+    const issuer = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
+    const show = (patch: Partial<ApiVaultSummary>) => {
+      cleanup()
+      render(<VerificationReport run={makeRun({ summary: { ...fullSummary, ...patch } })} />)
+    }
+
+    show({ asset_type: 'stellar_asset', asset_code: 'USDC', asset_issuer: issuer })
+    expect(field('Asset type').textContent).toBe('Stellar asset contract (SAC): USDC')
+    expect(screen.getByText(issuer)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Copy issuer address' })).toBeTruthy()
+
+    show({ asset_type: 'stellar_asset', asset_code: 'XLM', asset_issuer: null })
+    expect(field('Asset type').textContent).toBe('Stellar asset contract (SAC): XLM, native')
+
+    show({ asset_type: 'custom', asset_code: null, asset_issuer: null })
+    expect(field('Asset type').textContent).toBe('Custom token contract')
+    expect(screen.queryByRole('button', { name: 'Copy issuer address' })).toBeNull()
+
+    show({ asset_type: 'unknown', unavailable: { asset_type: '`name` could not be read' } })
+    expect(field('Asset type').textContent).toBe('unknownname could not be read')
+
+    // An older backend says nothing about it.
+    show({})
+    expect(screen.queryByText('Asset type')).toBeNull()
   })
 
   it('says "Not available" and why for a field that could not be read', () => {

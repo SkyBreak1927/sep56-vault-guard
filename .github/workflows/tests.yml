@@ -6,7 +6,7 @@ name: Tests
 
 on:
   pull_request:
-    branches: [main, dev-queue, dev-sow2]
+    branches: [main, dev-queue, dev-sow2, dev-extramile]
     paths:
       - 'cli/**'
       - 'contracts/**'

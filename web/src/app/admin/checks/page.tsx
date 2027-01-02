@@ -10,9 +10,8 @@ type Filters = ReturnType<typeof readQuery>
 
 export default async function ChecksPage({ searchParams }: PageProps<'/admin/checks'>) {
   const query = readQuery(await searchParams)
-  const { page, ...filters } = query
   return (
-    <AdminShell page="Checks" actions={<PeriodFilter path="/admin/checks" params={filters} days={query.days} />}>
+    <AdminShell page="Checks" actions={<PeriodFilter path="/admin/checks" params={query} days={query.days} />}>
       <FilterForm {...query} />
       <Suspense key={JSON.stringify(query)} fallback={<Loading />}>
         <Rows {...query} />

@@ -119,3 +119,15 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Who may read, change and delete what
         run: node --test supabase/tests/access.test.mjs
+      - name: Build the web app and the backend for it
+        run: |
+          (cd server && npm ci)
+          cd web && npm ci
+          export NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL" NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$SUPABASE_ANON_KEY"
+          npm run build
+          nohup npx next start -p 3100 > "$RUNNER_TEMP/web.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf -o /dev/null http://localhost:3100/privacy; do sleep 1; done'
+      - name: The admin panel and the recording of a check
+        run: node --test supabase/tests/panel.test.mjs
+        env:
+          WEB_URL: http://localhost:3100

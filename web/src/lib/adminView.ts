@@ -41,7 +41,7 @@ export function readQuery(query: Query) {
     days: (PERIODS as readonly number[]).includes(days) ? days : 30,
     page: Number.isInteger(page) && page >= 1 && page <= 1e6 ? page : 1,
     network: network === 'testnet' || network === 'mainnet' ? network : undefined,
-    outcome: outcome && outcome in OUTCOMES ? outcome : undefined,
+    outcome: outcome && Object.hasOwn(OUTCOMES, outcome) ? outcome : undefined,
     vault: vault && /^[A-Z2-7]{1,56}$/.test(vault) ? vault : undefined,
   }
 }

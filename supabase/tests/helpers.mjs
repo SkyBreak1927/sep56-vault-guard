@@ -53,6 +53,7 @@ export async function signUp(data = {}) {
   return {
     ...as(token),
     id: session.user.id,
+    session,
     token,
     email,
     password,

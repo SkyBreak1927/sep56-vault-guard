@@ -135,9 +135,11 @@ create policy "admins read visits" on public.visits for select to authenticated 
 create policy "admins read the log" on public.admin_log for select to authenticated using ((select public.is_admin()));
 
 -- The backend. It never reads reports back and never touches admins or the log.
+-- Updating a page view in place needs the right to read `visits`.
 revoke all on public.admins, public.checks, public.check_requests, public.visits, public.daily_totals, public.admin_log from service_role;
 grant insert, update on public.checks, public.visits to service_role;
-grant select (id) on public.checks, public.visits to service_role;
+grant select (id) on public.checks to service_role;
+grant select on public.visits to service_role;
 grant insert on public.check_requests to service_role;
 
 -- --- A user's own history --------------------------------------------------------
@@ -196,7 +198,7 @@ declare
 begin
   perform public.require_admin();
   with
-    c as (select * from public.checks where requested_at >= since),
+    c as (select id, network, requested_at, statuses from public.checks where requested_at >= since),
     r as (select * from public.check_requests where requested_at >= since),
     v as (select * from public.visits where started_at >= since),
     s as (select session_id, sum(active_ms) as active from v group by session_id),

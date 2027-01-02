@@ -1,8 +1,8 @@
-# Release notes 0.6.0 (draft)
+# Release notes 0.6.0 (working version with proofs)
 
-**Draft. No tag and no release exists for this text.** The text for the release page is
-[`release-notes-0.6.0.md`](release-notes-0.6.0.md). It describes `dev-sow2`
-after v0.5.0. The version number is 0.6.0; the date and the binaries are open. Each item
+**Released on 1 Jan 2027: [v0.6.0](https://github.com/SkyBreak1927/sep56-vault-guard/releases/tag/v0.6.0).** The text of the release page is
+[`release-notes-0.6.0.md`](release-notes-0.6.0.md). This longer version describes the
+same changes after v0.5.0 and is kept for its marks. Each item
 is marked **TERBUKTI** (run or tested) or **BELUM** (not shown yet); details are
 in [`changelog.md`](changelog.md).
 
@@ -34,7 +34,9 @@ There is no record that this happened to anyone. This version removes the
   with RPC URLs shortened. TERBUKTI.
 - **Web app**: a Mainnet option with a read-only notice, the vault summary, and a
   message for each kind of run error. An input that looks like a secret key is
-  refused. TERBUKTI locally; BELUM on the live site.
+  refused. TERBUKTI on the live site since 1 Jan 2027
+  ([evidence](evidence/release-0.6.0/README.md)); BELUM there: the error messages and
+  the refusal, which are shown by tests.
 - **Backend queue per network**: a Mainnet run does not wait for a Testnet run. Each
   network has one run at a time and up to five waiting jobs (before: five in total).
   One address still has one active job, over both networks. TERBUKTI (server tests; a
@@ -114,11 +116,13 @@ the new fields. TERBUKTI, see [`regression-v050.md`](regression-v050.md):
 - `donation_attack` tries one donation size.
 - A PASS describes the scenario that was run. It does not say that a vault is safe.
 
-## Before a release (open)
+## Before the release
 
-- Merge `dev-sow2` into `main`, create the tag, build and test the three binaries.
-- The web docs already name v0.6.0 as the latest release. They go live with the merge
-  into `main`, so publish the release at about the same time.
-- Set `AEGIS_MAINNET_RPC_URL` on the backend, deploy the backend first and then
-  the web app.
+Done on 1 Jan 2027: merge into `main` (#101), tag, the three binaries, the release,
+`AEGIS_MAINNET_RPC_URL` on the backend, then backend and web app live. Record:
+[`handoff.md`](handoff.md), section 12.
+
+Still open:
+
+- The macOS binary on Testnet. The Linux binary was run in CI only.
 - A read-only run on an outside builder's vault. The run on the Mainnet demo vault is done.

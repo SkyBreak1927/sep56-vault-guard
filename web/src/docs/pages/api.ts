@@ -43,14 +43,14 @@ export const api: DocsPage = {
           [
             [
               '`202`',
-              '`{ "jobId": "…", "status": "processing", "network": "testnet" }`, plus `"queued": true, "position": N` when it is waiting behind another job',
+              '`{ "jobId": "…", "status": "processing", "network": "testnet" }`, plus `"queued": true, "position": N, "wait_reason": "slots_full"` when it is waiting, and `"joined": true, "started_at"?: "…"` when the same check was already in progress',
             ],
             ['`400`', '`{ "error": "…" }`: a field is not valid, for example `vault` is not a contract address'],
             [
               '`429`',
-              '`{ "error": "…", "jobId": "…" }` when you already have a check running; `{ "error": "…" }` after more than 5 requests per minute',
+              '`{ "error": "…", "jobId": "…" }` when too many checks from your IP are running; `{ "error": "…" }` after too many requests in a minute',
             ],
-            ['`503`', '`{ "error": "…" }`: the queue is full, try again in a few minutes'],
+            ['`503`', '`{ "error": "…", "error_kind": "queue_full", "retryable": true }`: the queue is full, try again in a few minutes'],
             ['`503`', '`{ "error": "…", "error_kind": "mainnet_unavailable" }`: Mainnet checks are not set up on this server'],
           ],
           'RETURNS',
@@ -65,7 +65,7 @@ export const api: DocsPage = {
         table(
           ['Status', 'Body'],
           [
-            ['`200`', '`{ "status": "processing", "checks": [...], "queued"?: true, "position"?: N }`'],
+            ['`200`', '`{ "status": "processing", "checks": [...], "queued"?: true, "position"?: N, "wait_reason"?: "…" }`'],
             [
               '`200`',
               '`{ "status": "complete", "result": [...], "checks": [...], "meta": { "cli_version": "0.6.0", "cli_commit": "…" } }`',

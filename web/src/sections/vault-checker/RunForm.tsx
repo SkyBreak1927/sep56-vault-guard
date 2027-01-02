@@ -24,10 +24,12 @@ const DEMO_OPTIONS: SelectOption[] = SHOWCASE_VAULTS.map((vault) => ({ value: va
 
 interface RunFormProps {
   running: boolean
+  /** The run is in the queue and has not started. */
+  waiting?: boolean
   onRun: (vault: string, options?: RunOptions) => void
 }
 
-export function RunForm({ running, onRun }: RunFormProps) {
+export function RunForm({ running, waiting, onRun }: RunFormProps) {
   const [demo, setDemo] = useState(SHOWCASE_VAULTS[0].address)
   const [address, setAddress] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -61,7 +63,7 @@ export function RunForm({ running, onRun }: RunFormProps) {
   const [consentNeeded, setConsentNeeded] = useState(false)
   const consentBox = useRef<HTMLDivElement>(null)
   const consentInput = useRef<HTMLInputElement>(null)
-  // Which button started the current run, so only that one reads "Running…".
+  // Which button started the current run, so only that one reads "Running…" or "Waiting…".
   const [source, setSource] = useState<'demo' | 'own'>('own')
   const hintId = useId()
   const demoLabelId = useId()
@@ -71,6 +73,7 @@ export function RunForm({ running, onRun }: RunFormProps) {
   const demoRunning = running && source === 'demo'
   const demoNote = SHOWCASE_VAULTS.find((vault) => vault.address === demo)?.note
   const ownRunning = running && source === 'own'
+  const busyLabel = waiting ? 'Waiting…' : 'Running…'
 
   const run = (vault: string, from: 'demo' | 'own', options?: RunOptions) => {
     setSource(from)
@@ -169,7 +172,7 @@ export function RunForm({ running, onRun }: RunFormProps) {
                   disabled={running}
                   onClick={() => run(demo, 'demo')}
                 >
-                  {demoRunning ? 'Running…' : 'Run demo'}
+                  {demoRunning ? busyLabel : 'Run demo'}
                   {!demoRunning && <ArrowRightIcon className="size-4" />}
                 </button>
                 <p className="text-body-sm text-muted">No contract address required.</p>
@@ -286,7 +289,7 @@ export function RunForm({ running, onRun }: RunFormProps) {
                 disabled={running}
                 aria-disabled={!running && !mainnet && !consented ? true : undefined}
               >
-                {ownRunning ? 'Running…' : 'Check My Vault'}
+                {ownRunning ? busyLabel : 'Check My Vault'}
                 {!ownRunning && <ArrowRightIcon className="size-4" />}
               </button>
             </div>

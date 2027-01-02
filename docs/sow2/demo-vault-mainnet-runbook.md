@@ -214,7 +214,8 @@ selesai.
 
 ## F. Run baca-saja Aegis di PC-A
 
-PC-A memakai build `dev-sow2`; binary v0.5.0 tidak punya mode Mainnet.
+Pada 31 Des 2026 PC-A memakai build `dev-sow2`. Sejak 1 Jan 2027 binary rilis v0.6.0
+juga bisa dipakai; binary v0.5.0 tidak punya mode Mainnet.
 
 ```bat
 cd /d [folder repo sep56-vault-guard]

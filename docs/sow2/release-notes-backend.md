@@ -1,7 +1,7 @@
 # Release notes: backend error handling (SOW 2, Deliverable 3)
 
-Branch `sow2/backend-errors`, base `dev-sow2` at `f6e0c4a`. Not on `main`, not
-released. Each claim is marked **TERBUKTI** (run or read in this repository)
+Branch `sow2/backend-errors`, base `dev-sow2` at `f6e0c4a`. On `main`,
+released in [v0.6.0](https://github.com/SkyBreak1927/sep56-vault-guard/releases/tag/v0.6.0) and deployed since 1 Jan 2027. Each claim is marked **TERBUKTI** (run or read in this repository)
 or **BELUM**.
 
 Goal from `commitments.md`: an RPC failure, a timeout or a rate limit is not
@@ -13,8 +13,8 @@ Compatible with every earlier client. A job that ended without results still
 has `status: "error"` and the same `error` text as before (problem and fix of
 the CLI's preflight object, `Check timed out.`, `Failed to start check
 process.`, or the CLI's stderr). What is new is the HTTP status and three
-fields. The web app on `dev-sow2` reads only `status`, `error` and `checks`
-while polling, so it works unchanged (TERBUKTI, `web/src/services/api.ts` and
+fields. The web app of 21 Dec 2026 read only `status`, `error` and `checks`
+while polling, so it worked unchanged (TERBUKTI, `web/src/services/api.ts` and
 its tests).
 
 | Outcome | HTTP | `error_kind` | `retryable` | Other fields |
@@ -98,5 +98,8 @@ All TERBUKTI on 21 Dec 2026; details and every e2e step in `changelog.md`,
   preflight) have no time limit of their own.
 - An HTTP 503 from the RPC (``Request rejected `503` ``) is not classified and
   stays `unclassified_error`.
-- Deployed on Render: no. Nothing reaches the live backend until `dev-sow2` is
-  merged and deployed.
+- An RPC failure, a timeout or a rate limit seen on the live backend.
+
+Done since: deployed on Render on 1 Jan 2027, `cli_version` 0.6.0 at `f147125`,
+with one complete Testnet run and one complete Mainnet run. TERBUKTI, see
+[`evidence/release-0.6.0/`](evidence/release-0.6.0/README.md).

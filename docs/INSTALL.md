@@ -101,6 +101,9 @@ Honest state of testing:
 - **Windows x86_64:** the v0.3.0 zip was downloaded with `gh release download`,
   its SHA-256 matched the `.sha256` file, and it was run from `cmd` against the
   Testnet reference vault: 10 PASS, 1 FAIL (`donation_attack`), exit code 1.
+  The v0.6.0 zip was checked on 1 January 2027: its SHA-256 matched,
+  `--version` printed 0.6.0, and a read-only run on the project's Mainnet demo vault
+  ended with 7 PASS, 4 NOT_APPLICABLE, exit code 0.
 - **Windows SmartScreen:** no warning when the zip was downloaded with
   `gh release download`; a warning when it was downloaded through a browser (see
   [Windows](#windows)).

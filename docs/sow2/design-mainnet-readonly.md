@@ -5,6 +5,10 @@ Status: **design only, no code changed.** Date: 2026-11-16. Branch
 `feasibility.md`, `design-constructor-params.md` (F4, F5), `design-wording.md`,
 `design-report-schema.md`, `handoff.md`.
 
+**Status since then:** built in #67, #71, #75, #77 and #81 to #84, released in v0.6.0 on 1 Jan 2027. The text below
+is the design as it was written. What was built, with its differences, is in
+[`changelog.md`](changelog.md).
+
 **TERBUKTI** = read in the code at this commit, or run in this session.
 **BELUM** = inferred, or not run.
 

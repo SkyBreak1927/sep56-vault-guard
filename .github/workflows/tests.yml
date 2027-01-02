@@ -1,0 +1,91 @@
+name: Tests
+
+# The unit tests of the three parts, and the server image as Render builds it.
+# Uses no secrets and needs none: the image job makes throwaway Testnet accounts
+# inside the container, which are deleted with it. Nothing is sent to Mainnet.
+
+on:
+  pull_request:
+    branches: [main, dev-queue, dev-sow2]
+    paths:
+      - 'cli/**'
+      - 'contracts/**'
+      - 'server/**'
+      - 'web/**'
+      - 'scripts/image-check.mjs'
+      - 'Cargo.*'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker-entrypoint.sh'
+      - '.github/workflows/tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      # The version of the image (Dockerfile).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm test
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The tests in cli/tests/ start the checker, which asks for the version of
+      # `stellar` first. The same release as in the Dockerfile.
+      - name: Install Stellar CLI
+        run: |
+          version=$(sed -n 's/^ARG STELLAR_CLI_VERSION=//p' Dockerfile)
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${version}/stellar-cli-${version}-x86_64-unknown-linux-gnu.tar.gz" |
+            sudo tar xz -C /usr/local/bin stellar
+          stellar --version
+      - run: cargo test -p sep56-vault-guard
+
+  image:
+    name: Server image
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t aegis-vault-server .
+      - name: Check the image
+        run: node scripts/image-check.mjs aegis-vault-server

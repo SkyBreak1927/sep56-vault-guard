@@ -57,6 +57,60 @@ describe('useCheckRun', () => {
     expect(result.current.run).toMatchObject({ phase: 'running', vault: VAULT, startedAt: T0, message: 'Waiting in queue — position 3' })
   })
 
+  it('keeps the place in the queue and its reason until the run starts', async () => {
+    startCheckMock.mockResolvedValue({ jobId: 'job-1', position: 2, waitReason: 'slots_full' })
+    getJobMock
+      .mockResolvedValueOnce({ status: 'processing', queued: true, position: 1, wait_reason: 'slots_full' })
+      .mockResolvedValueOnce({ status: 'processing', queued: true, position: 1 })
+      .mockResolvedValueOnce({ status: 'processing' })
+      .mockResolvedValueOnce({ status: 'complete', checks: [] })
+    const { result, start } = renderRun()
+
+    await start()
+    expect(result.current.run.waiting).toEqual({ position: 1, reason: 'slots_full' })
+    await advance(POLL_INTERVAL_MS)
+    // A backend from before the reasons sends the position alone.
+    expect(result.current.run.waiting).toEqual({ position: 1, reason: undefined })
+    await advance(POLL_INTERVAL_MS)
+    expect(result.current.run).toMatchObject({ phase: 'running', waiting: undefined, message: 'Processing… this can take about a minute or longer.' })
+    await advance(POLL_INTERVAL_MS)
+    expect(result.current.run).toMatchObject({ phase: 'done', waiting: undefined })
+  })
+
+  it('counts a joined run from its own start, and keeps saying that it was joined', async () => {
+    const joined = { startedAt: T0 - 20_000 }
+    startCheckMock.mockResolvedValue({ jobId: 'job-1', position: null, joined })
+    getJobMock.mockResolvedValueOnce({ status: 'complete', checks: [] })
+    const { result, start } = renderRun()
+
+    await start()
+    expect(result.current.run).toMatchObject({ phase: 'done', joined, startedAt: T0 - 20_000 })
+  })
+
+  it.each([null, T0 + 60_000])('never starts a joined run in the future (server start: %s)', async (startedAt) => {
+    startCheckMock.mockResolvedValue({ jobId: 'job-1', position: 1, joined: { startedAt } })
+    getJobMock.mockReturnValue(new Promise(() => {}))
+    const { result, start } = renderRun()
+
+    await start()
+    expect(result.current.run).toMatchObject({ joined: { startedAt }, startedAt: T0, waiting: { position: 1 } })
+  })
+
+  it('does not give up while the run is still in the queue', async () => {
+    getJobMock.mockResolvedValue({ status: 'processing', queued: true, position: 1 })
+    const { result, start } = renderRun()
+    await start()
+    await advance(300 * POLL_INTERVAL_MS)
+    expect(result.current.run).toMatchObject({ phase: 'running', waiting: { position: 1 } })
+  })
+
+  it('keeps the message of a full queue, which can be tried again', async () => {
+    startCheckMock.mockRejectedValue(Object.assign(new Error('Too many checks.'), { kind: 'queue_full', retryable: true }))
+    const { result, start } = renderRun()
+    await start()
+    expect(result.current.run).toMatchObject({ phase: 'error', message: 'Too many checks.', error: { kind: 'queue_full', retryable: true } })
+  })
+
   it('errors when the run cannot be started', async () => {
     startCheckMock.mockRejectedValue(new Error('Invalid vault address.'))
     const { result, start } = renderRun()

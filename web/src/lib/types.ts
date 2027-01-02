@@ -1,5 +1,5 @@
 import type { CheckGroup, CheckStatus } from '@/config/checks'
-import type { ApiErrorKind, ApiPreflight, ApiReason, ApiVaultSummary, Network } from '@/services/api'
+import type { ApiErrorKind, ApiPreflight, ApiReason, ApiVaultSummary, ApiWaitReason, Network } from '@/services/api'
 
 export interface CheckState {
   status: CheckStatus
@@ -33,12 +33,23 @@ export interface RunError {
   preflight?: ApiPreflight
 }
 
+/** A run that has not started yet: its place in the queue, and why it waits when the backend says so. */
+export interface RunWaiting {
+  position: number
+  reason?: ApiWaitReason
+}
+
 export interface CheckRun {
   phase: RunPhase
   vault: string | null
   /** The network the run was started for; absent means Testnet. */
   network?: Network
   message: string | null
+  /** Set while the run waits in the queue; absent once it has started. */
+  waiting?: RunWaiting
+  /** Set when this visitor follows a check someone else started; `startedAt` is null when it was still waiting. */
+  joined?: { startedAt: number | null }
+  /** When the run was requested; for a joined one that was already going, when it started. */
   startedAt: number | null
   /** Set when the run stops, whether it completed or errored. */
   completedAt: number | null

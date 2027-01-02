@@ -5,6 +5,10 @@ Status: **design only, no code changed.** Date: 2026-11-16. Branch
 only**. Context: `docs/sow2/changelog.md`, `handoff.md`,
 `design-report-schema.md`, `feasibility.md`.
 
+**Status since then:** built in #62, released in v0.6.0 on 1 Jan 2027. The text below
+is the design as it was written. What was built, with its differences, is in
+[`changelog.md`](changelog.md).
+
 **TERBUKTI** = read in the code at this commit, or run in this session.
 **BELUM** = inferred, or not run end to end.
 

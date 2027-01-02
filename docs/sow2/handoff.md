@@ -2,8 +2,8 @@
 
 Ditambah 31 Desember 2026: run demo vault Mainnet (bagian 2, 4, 5 dan 8).
 
-**Ditambah 1 Januari 2027: SIAP RILIS 0.6.0 setelah PR #100 masuk `dev-sow2`.**
-Urutan rilis, rencana mundur dan yang masih BELUM ada di bagian 12.
+**Ditambah 1 Januari 2027: 0.6.0 SUDAH RILIS dan live.** Catatan rilis, rencana
+mundur dan sisa SOW 2 ada di bagian 12 dan 13.
 
 Ringkasan untuk melanjutkan pekerjaan. Acuan janji: `docs/sow2/commitments.md`.
 Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
@@ -13,8 +13,8 @@ Setiap klaim ditandai **TERBUKTI** (dijalankan atau dibaca di kode) atau
 
 | Branch | SHA | Catatan |
 |---|---|---|
-| `main` | `b843f86` | Sama dengan `origin/main`. Tidak disentuh selama SOW 2. |
-| `dev-sow2` | `ccf4ee0` | Berisi PR #56–#99 (sebelum PR `sow2/release-fixes` yang memuat baris ini; dibaca 31 Des 2026). Belum masuk `main`; itu butuh perintah eksplisit Pandebu. |
+| `main` | `f147125` | Merge commit PR #101, 1 Jan 2027. Ini patokan baru; sebelumnya `b843f86`. Tag `v0.6.0` ada di commit ini. |
+| `dev-sow2` | `ee0dd6b` | Berisi PR #56–#102 (sebelum PR `sow2/release-docs-sync` yang memuat baris ini; dibaca 1 Jan 2027). Sampai #100 sudah di `main`; #102 dan sesudahnya hanya dokumen dan belum di `main`. Perubahan berikutnya ke `main` tetap butuh perintah eksplisit Pandebu. |
 
 Branch lokal lama yang punya commit di luar remote:
 `backup-before-rewrite` (25 commit) dan `p1-29-linux-compat` (2 commit);
@@ -67,7 +67,11 @@ keduanya dari sebelum SOW 2 dan dibiarkan.
 | #97 | `0a0ed5c` | Server: antrian terpisah untuk Testnet dan Mainnet (masing-masing 1 run, 5 menunggu); perbaikan IP yang terkunci 429; run yang tidak melapor ditutup sebagai `timeout`; `render.yaml` `plan: starter`. |
 | #98 | `3716e5d` | Dokumen dan halaman web "Limits and queue" untuk #97. |
 | #99 | `ccf4ee0` | D1/D3: bukti run baca-saja pada demo vault Mainnet (`evidence/mainnet-demo/`), 31 Des 2026. Dokumen saja. |
-| #100 | (PR ini) | Koreksi klaim run Mainnet di dokumen dan web, teks halaman rilis (`release-notes-0.6.0.md`), Next.js 16.4.6, `body-parser` 1.20.9, runner macOS `macos-15`, dan bagian 12. |
+| #100 | `bd9f9ca` | Koreksi klaim run Mainnet di dokumen dan web, teks halaman rilis (`release-notes-0.6.0.md`), Next.js 16.4.6, `body-parser` 1.20.9, runner macOS `macos-15`, dan bagian 12. |
+| #102 | `ee0dd6b` | Catatan rilis 0.6.0, `evidence/release-0.6.0/`, daftar bukti dan draf Completion Report. Dokumen saja. |
+| (PR ini) | `sow2/release-docs-sync` | Status lama di `docs/` disesuaikan dengan rilis 0.6.0; Auto-assign Vercel Enabled. Dokumen saja. |
+
+PR #101 (`dev-sow2` ke `main`, merge commit `f147125`) adalah rilis 0.6.0.
 
 ## 3. Tes (TERBUKTI)
 
@@ -137,18 +141,16 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
   ringkasan vault, simulasi fungsi vault, dan jalur salinan Testnet dari vault
   SEP-56 Mainnet. 10 PASS, 1 FAIL (`donation_attack`), exit 1. Lihat
   `evidence/mainnet-demo/`. Rekaman video: BELUM.
-- `missing_input`, `testnet_not_ready` dan `skipped_by_user` belum muncul di
-  run nyata.
+- `missing_input` dan `testnet_not_ready` belum muncul di run nyata.
+  `skipped_by_user` muncul sejak 1 Jan 2027 (TERBUKTI, situs live).
 - Biaya upload kode baru bergerak: 40 kB butuh saldo 8.857 XLM Testnet pada 22
   Des, naik 15% dalam sekitar satu jam (`copy-upload-cost.md`). Arah
   selanjutnya BELUM. **Penting untuk demo vault Mainnet:** isi `aegis-copy`
   (`GCGHPXBYJVLZVL3V4XTJFBSQO6WMHS76CZKVPXPBAF2S7T6CZT2F5INR`, 12.247 XLM pada 23
   Des) tepat sebelum run; `stellar keys fund` bisa mengisi ulang.
 - Biaya run bila kode salinan sudah diarsipkan Testnet (sekitar 7 hari).
-- Hasil Mainnet lengkap di web hanya terlihat dengan jawaban tiruan. Tautan
-  cakupan di web menunjuk ke halaman `/docs/coverage` sejak #89, dan halaman
-  `/docs` memuat mode Mainnet sejak #88 (TERBUKTI, dibaca). Semua ini baru
-  tayang setelah `dev-sow2` masuk `main`.
+- Selesai 1 Jan 2027 (TERBUKTI): hasil Mainnet lengkap, halaman `/docs/coverage`
+  dan mode Mainnet di `/docs` tayang di situs live (`evidence/release-0.6.0/`).
 - Alamat Reference Vault Testnet yang dikirim dengan `network: mainnet` ditolak
   CLI sebagai usage error, sehingga server menjawab `bad_output` (dibaca, belum
   dijalankan).
@@ -158,7 +160,8 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 - Apakah dashboard Render memakai `STELLAR_RPC_URL` atau variabel `STELLAR_*`
   lain. Sejak PR #71 CLI membuangnya, sehingga RPC Testnet pribadi tidak bisa
   dipilih lewat env lagi.
-- Celah pembelokan Testnet masih ada di `main` dan v0.5.0 (bagian 6 butir 4).
+- Celah pembelokan Testnet sudah diperbaiki di `main` dan v0.6.0; v0.5.0 tetap
+  memilikinya (bagian 6 butir 4).
 - Ringkasan vault di status file; field desain lain (name, hash
   Wasm, `max_deposit`, jumlah fungsi SEP-56) belum ada di ringkasan.
 - Pesan web untuk `network_unavailable`, `timeout`, `checker_unavailable` dan
@@ -170,7 +173,7 @@ memberi 404 untuk akun itu sebelum dan sesudah run. Log ada di luar repo.
 - Beban satu run Testnet dan satu run Mainnet bersamaan di Render (sejak #97).
 - Run yang tidak pernah melapor dan ditutup sebagai `timeout`: dibaca di kode, tanpa
   tes sendiri.
-- Web live di `main` dengan keluaran CLI baru.
+- Selesai 1 Jan 2027 (TERBUKTI): web live di `main` dengan keluaran CLI baru.
 - Tampilan `/docs/output` di browser.
 - Constructor dengan argumen tambahan bertipe option, atau `decimals_offset`
   bertipe integer lain: aturan yang persis menolaknya (`constructor_mismatch`);
@@ -212,7 +215,7 @@ Testnet.
 | 7 | Selesai di `sow2/mainnet-copy`: 4 pemeriksaan keamanan pada salinan Testnet dari WASM Mainnet, `copy_not_reproducible`. |
 | 8 | Script regresi (#62), docs (#86, #88), matriks cakupan (#79) dan regresi terhadap v0.5.0 (#92) selesai. Bukti Mainnet: `evidence/mainnet-demo/` (31 Des 2026). Sisa: rekaman video. |
 
-## 6. Sebelum `dev-sow2` masuk `main`
+## 6. Sebelum `dev-sow2` masuk `main` (sudah masuk, 1 Jan 2027)
 
 1. Selesai (#76):
    `unsupported_interface` kini HTTP 200 `vault_not_supported`, bukan 502.
@@ -225,14 +228,14 @@ Testnet.
    - halaman hasil web belum menampilkan `reason`, `mode`, `spec`, `runs_on`
      per baris; ekspor web memuat `reason` dan `raw_error` sejak
      `sow2/web-summary`, tetapi belum `mode` dan `runs_on` per baris.
-4. **Celah keamanan di `main` dan v0.5.0 (belum diperbaiki di sana).**
+4. **Celah keamanan di v0.5.0 (diperbaiki di `main` dan v0.6.0 sejak 1 Jan 2027).**
    Perintah `--network testnet` bisa dibelokkan ke jaringan lain, termasuk
    Mainnet, lewat `STELLAR_RPC_URL` + `STELLAR_NETWORK_PASSPHRASE`, atau lewat
    entri jaringan lokal bernama `testnet` (TERBUKTI). Perbaikan ada di
    `dev-sow2` sejak PR 2 D1 (#71, `2848af0`; branch `sow2/mainnet-network`
    sudah dihapus setelah PR itu masuk); lihat
-   `changelog.md` 20 Des 2026. Binary rilis v0.5.0 tetap memiliki celah itu
-   sampai ada rilis baru, yang butuh perintah Pandebu.
+   `changelog.md` 20 Des 2026. Binary rilis v0.5.0 tetap memiliki celah itu;
+   pengguna perlu memakai v0.6.0.
 
 ## 7. Selisih antara `commitments.md` dan repo
 
@@ -261,14 +264,14 @@ Testnet.
 | Perbandingan simulasi vs transaksi Testnet nyata pada 6 vault referensi | Selesai (#78); hasil di `sim-vs-real-testnet.md`. 24 transaksi, 24 `same` (TERBUKTI, 22 Des 2026). |
 | Penguatan backend: error RPC, timeout, rate limit, plus catatan rilis | Selesai (#76); `release-notes-backend.md`. Rate limit RPC asli dari penyedia: BELUM. UI web menampilkan `error_kind`, `retryable` dan `preflight` sejak `sow2/web-summary`; `notice` belum. |
 | Demo vault Mainnet milik proyek | Selesai 31 Des 2026, di-deploy **Pandebu**: `CA43MY6NHRSBVIDGXA3SAHJB5AZXVE5WUT5LAFTIIFEXZDAAGRD4QLUB`. Hanya untuk demo, bukan untuk setoran umum. Bukti: `evidence/mainnet-demo/`. |
-| Web UI: opsi Mainnet, pemberitahuan baca-saja | Selesai di `sow2/web-mainnet`. Agar aktif di layanan, Pandebu perlu mengisi `AEGIS_MAINNET_RPC_URL` di Render; tanpa itu jawabannya `mainnet_unavailable`. Ringkasan vault selesai untuk Testnet di `sow2/web-summary`. |
+| Web UI: opsi Mainnet, pemberitahuan baca-saja | Selesai dan live sejak 1 Jan 2027, termasuk ringkasan vault untuk Testnet dan Mainnet (`evidence/release-0.6.0/`). `AEGIS_MAINNET_RPC_URL` diisi Pandebu di Render. |
 | Matriks cakupan publik | Selesai (#79): `coverage-matrix.md`. README dan SECURITY.md menautkannya sejak `sow2/docs-mainnet`. Nomor baris di catatan kaki berlaku untuk `3ca12b6` (PR 7). |
 | Run baca-saja pada vault builder luar (dengan izin) dan satu vault token kustom | Belum ada vault atau pemiliknya (D10). |
 | SECURITY.md | Selesai di `sow2/docs-mainnet`, bersama README dan `release-notes-draft.md`. |
 | Video demo | BELUM: demo vault sudah ada, tautan rekaman belum. |
 | Completion Report | Draf ada sejak #94; bagian yang menunggu ditulis `[MENUNGGU: …]`. Belum dikirim. |
 | Kapasitas server setelah rilis SOW 2 | Ukur di Render, lalu slot Testnet kedua dengan kunci per vault dan kumpulan akun (keputusan Pandebu, 23 Des 2026: jangan sebelum rilis). Kunci per vault wajib lebih dulu: tiga run bersamaan pada satu vault memberi FAIL palsu (TERBUKTI). Laporan: `sep56-binaries/queue-investigation-20261224/laporan.md`, di luar repo. |
-| Rilis 0.6.0 | Siap; urutannya di bagian 12. Merge ke `main`, tag dan binary butuh perintah Pandebu. |
+| Rilis 0.6.0 | Selesai 1 Jan 2027 (bagian 12). |
 
 ## 9. "6 reference vaults"
 
@@ -310,7 +313,7 @@ Reference tidak).
   dan StellarBin dipakai untuk uji `unsupported_interface`; run ke keduanya
   berhenti di probe baca-saja.
 - Semua pekerjaan Testnet saja, kecuali panggilan baca ke Mainnet yang
-  diizinkan per tugas. Tidak ada tag atau rilis dari SOW 2.
+  diizinkan per tugas. Rilis SOW 2: v0.6.0 (bagian 12).
 
 ## 11. Jadwal
 
@@ -329,18 +332,34 @@ Pekerjaan pertama yang tercatat di repo untuk SOW 2 bertanggal 16 November 2026
 
 ## 12. Rilis 0.6.0
 
-**Status per 1 Januari 2027: SIAP RILIS** setelah PR #100 masuk `dev-sow2`.
-Belum ada PR ke `main`, tag atau rilis. Urutan ini disetujui Pandebu; baris
-bertanda (+) ditambahkan Claude Code dari hasil pemeriksaan.
+**Status: SUDAH RILIS, 1 Januari 2027.** Dikerjakan Claude Code atas perintah
+eksplisit Pandebu untuk seluruh urutan, termasuk merge, tag, penerbitan dan
+Promote. Tidak ada yang dimundurkan. Rincian dan gambar:
+`evidence/release-0.6.0/`.
 
-Yang masih BELUM dan baru terbukti saat rilis:
+### Catatan rilis (TERBUKTI)
 
-- Image Docker di Render (Docker tidak ada di PC ini). Build Linux di CI lulus.
-- Backend live dengan `AEGIS_MAINNET_RPC_URL`, dan beban dua run bersamaan.
+| Hal | Hasil | Jam (WIB) |
+|---|---|---|
+| Merge PR #101 | Merge commit `f147125da8647bda475ec8241f2d73b3d8d07666`; isi `main` identik dengan `dev-sow2` (`bd9f9ca`) | 10:24 |
+| Backend live | Render, `cli_version` 0.6.0, `cli_commit` `f147125`; `/health` 200 | 10:27 |
+| Run di backend | Reference Vault Testnet 10 PASS, 1 FAIL (`donation_attack`); demo vault Mainnet 7 PASS, 4 NOT_APPLICABLE | 10:27–10:28 |
+| Tag `v0.6.0` | Pada `f147125`; build Windows, Linux dan macOS lulus di percobaan pertama ([run](https://github.com/SkyBreak1927/sep56-vault-guard/actions/runs/53082358783)) | 10:29–10:36 |
+| Rilis | [v0.6.0](https://github.com/SkyBreak1927/sep56-vault-guard/releases/tag/v0.6.0), Latest; checksum cocok, binary Windows dijalankan | 10:37 |
+| Web live | `aegisvault.site` memakai build dari `f147125` | 10:38 |
+| Run lewat situs | Demo Vault Testnet 10 PASS, 1 FAIL (`donation_attack`), 67 detik; demo vault Mainnet 7 PASS, 4 NOT_APPLICABLE, 21 detik | 10:40–10:41 |
+| Auto-assign Custom Production Domains (Vercel) | Dinyalakan lagi lewat API pukul 10:38. **Enabled**, dilihat sendiri oleh Pandebu di Vercel | 10:44 |
+
+Masih BELUM setelah rilis:
+
+- Beban satu run Testnet dan satu run Mainnet bersamaan di Render.
+- Tombol unduh di situs (muncul setelah login) belum ditekan; alamatnya terbukti.
 - Binary macOS belum pernah dijalankan ke Testnet; bagian x86_64 belum pernah
-  dijalankan.
+  dijalankan. Binary Linux hanya dijalankan di CI.
 
-### Urutan rilis
+### Urutan rilis yang dipakai
+
+Baris bertanda (+) ditambahkan Claude Code dari hasil pemeriksaan.
 
 1. **Pandebu:** Render, isi `AEGIS_MAINNET_RPC_URL` dengan "Save only".
    Pastikan deploy `b843f86` bisa di-rollback dan service tidak terhubung ke
@@ -385,3 +404,14 @@ Mainnet (TERBUKTI, lokal).
 - **Rilis (+):** kalau sudah terbit dan binary-nya bermasalah, utamakan 0.6.1.
   Menjadikan v0.5.0 "Latest" lagi hanya sementara, karena versi itu masih punya
   celah di bagian 6 butir 4. Jangan pindahkan atau pakai ulang tag `v0.6.0`.
+
+## 13. Sisa SOW 2 (per 1 Januari 2027; tenggat 13 Januari 2027)
+
+| Item | Keadaan | Siapa |
+|---|---|---|
+| Vault SEP-56 Mainnet milik pihak luar, dengan izin pemiliknya | BELUM; belum ada vault atau pemiliknya | Pandebu mencari; Claude Code menjalankan run baca-saja |
+| Vault token kustom di Mainnet | BELUM; di Testnet sudah (Blind Vault). Komitmen tidak menyebut jaringannya | Bisa sekaligus dengan vault pihak luar bila asetnya token kustom |
+| Rekaman run baca-saja pada demo vault (D1) dan video demo (D3) | BELUM | Pandebu |
+| Completion Report | Draf diperbarui 1 Jan 2027; menunggu vault pihak luar dan video. Belum dikirim | Claude Code menulis, Pandebu mengirim |
+
+Daftar per komitmen: `evidence/README.md`.

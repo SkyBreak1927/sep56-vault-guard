@@ -72,7 +72,7 @@ export interface ApiMeta {
  * Why a job ended without results. Sent by newer backends only; an older one
  * sends `status: 'error'` and `error` alone, which stays enough.
  */
-export type ApiErrorKind = 'vault_not_supported' | 'network_unavailable' | 'mainnet_unavailable' | 'checker_unavailable' | 'timeout' | 'bad_output'
+export type ApiErrorKind = 'queue_full' | 'vault_not_supported' | 'network_unavailable' | 'mainnet_unavailable' | 'checker_unavailable' | 'timeout' | 'bad_output'
 
 /** The CLI's preflight answer, sent with `vault_not_supported`. */
 export interface ApiPreflight {
@@ -87,8 +87,21 @@ export interface ApiNotice {
   network_inconclusive?: number
 }
 
+/** Why a job waits: every slot is in use. Older backends send no reason. */
+export type ApiWaitReason = 'slots_full'
+
+/** What POST /api/check answers once a run is queued, started or joined. */
+export interface StartedCheck {
+  jobId: string
+  /** Place in the queue; null when the run is not waiting. */
+  position: number | null
+  waitReason?: ApiWaitReason
+  /** Set when the same check was already going or waiting; `startedAt` is null when it was waiting. */
+  joined?: { startedAt: number | null }
+}
+
 export type JobUpdate =
-  | { status: 'processing'; checks?: ApiCheck[]; queued?: boolean; position?: number }
+  | { status: 'processing'; checks?: ApiCheck[]; queued?: boolean; position?: number; wait_reason?: ApiWaitReason }
   | {
       status: 'complete'
       checks?: ApiCheck[] | null
@@ -120,6 +133,7 @@ export interface RunOptions {
 export class CheckerApiError extends Error {
   /** Set when the backend refused to start the run and said what kind of problem it is. */
   kind?: ApiErrorKind
+  retryable?: boolean
 }
 
 async function request(path: string, init?: RequestInit) {
@@ -141,8 +155,8 @@ function startFailureMessage(status: number) {
   return 'Failed to start the check.'
 }
 
-/** Queues a run; resolves with the job id and, if it is waiting, its queue position. */
-export async function startCheck(vault: string, options?: RunOptions): Promise<{ jobId: string; position: number | null }> {
+/** Starts or queues a run, or joins the same one when it is in progress. */
+export async function startCheck(vault: string, options?: RunOptions): Promise<StartedCheck> {
   const { ok, status, body } = await request('/api/check', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -150,14 +164,22 @@ export async function startCheck(vault: string, options?: RunOptions): Promise<{
   })
   if (!ok || typeof body.jobId !== 'string') {
     const error = new CheckerApiError(body.error || startFailureMessage(status))
-    if (body.error_kind === 'mainnet_unavailable') error.kind = body.error_kind
+    if (body.error_kind === 'mainnet_unavailable' || body.error_kind === 'queue_full') {
+      error.kind = body.error_kind
+      error.retryable = body.retryable === true
+    }
     throw error
   }
   // A backend from before the Mainnet option ignores `network` and runs on Testnet.
   if (options?.network === 'mainnet' && body.network !== 'mainnet') {
     throw new CheckerApiError('This checker backend does not support Mainnet yet. No Mainnet result was produced.')
   }
-  return { jobId: body.jobId, position: body.queued ? body.position : null }
+  return {
+    jobId: body.jobId,
+    position: body.queued ? body.position : null,
+    ...(body.queued && body.wait_reason && { waitReason: body.wait_reason }),
+    ...(body.joined && { joined: { startedAt: Date.parse(body.started_at) || null } }),
+  }
 }
 
 /** Shown when the backend no longer knows the job: kept 10 minutes, and lost on a server restart. */

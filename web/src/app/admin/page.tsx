@@ -78,7 +78,7 @@ async function Numbers({ days }: { days: number }) {
               </div>
             ))}
           </dl>
-          <div className="grid gap-space-lg lg:grid-cols-2">
+          <div className="grid items-start gap-space-lg lg:grid-cols-2">
             <DailyChart title="Checks per day" unit={['check', 'checks']} days={data.daily.map(({ day, checks }) => ({ day, count: checks }))} />
             <DailyChart title="Visits per day" unit={['visit', 'visits']} days={data.daily.map(({ day, sessions }) => ({ day, count: sessions }))} />
             <Bars

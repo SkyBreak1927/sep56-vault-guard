@@ -7,6 +7,7 @@ import { CHECK_STATUSES, type CheckStatus } from '@/config/checks'
 import { adminState, openReport, type StoredCheck } from '@/lib/admin'
 import { CAUSES, duration, OUTCOMES, utc } from '@/lib/adminView'
 import { AdminShell } from '@/sections/admin/AdminShell'
+import { Summary } from '@/sections/admin/parts'
 
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
@@ -19,6 +20,7 @@ export default async function ReportPage({ params }: PageProps<'/admin/checks/[i
   return (
     <AdminShell
       page="Report"
+      under="Checks"
       actions={
         <Link href="/admin/checks" prefetch={false} className={`${secondaryButton} pointer-coarse:h-11`}>
           All checks
@@ -47,8 +49,8 @@ function Report({ check }: { check: StoredCheck }) {
   return (
     <>
       <p className="text-body-md text-muted">Opening this report was logged.</p>
-      <dl className={`${panel} grid gap-space-lg p-space-lg md:grid-cols-3`}>
-        <div className="md:col-span-2">
+      <dl className={`${panel} grid grid-cols-2 gap-space-lg p-space-lg max-md:p-space-md md:grid-cols-3`}>
+        <div className="col-span-2">
           <Fact label="Vault" mono>{check.vault}</Fact>
         </div>
         <Fact label="Network">{check.network === 'mainnet' ? 'Mainnet' : 'Testnet'}</Fact>
@@ -88,8 +90,8 @@ function Report({ check }: { check: StoredCheck }) {
       )}
 
       {report ? (
-        <details className={`${panel} p-space-lg text-body-md text-muted max-md:p-space-md`}>
-          <summary className="flex min-h-6 cursor-pointer items-center rounded-sm pointer-coarse:min-h-11 can-hover:text-fg">Full report as JSON</summary>
+        <details className={`${panel} group p-space-lg text-body-md text-muted max-md:p-space-md`}>
+          <Summary>Full report as JSON</Summary>
           <pre className={`${codeBlock} mt-space-md max-h-120 overflow-auto whitespace-pre`} tabIndex={0}>
             {JSON.stringify(report, null, 2)}
           </pre>

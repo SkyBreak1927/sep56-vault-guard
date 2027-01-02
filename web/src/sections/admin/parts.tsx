@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
+import { ChevronRightIcon } from '@/components/Icons'
 import { panel, secondaryButton } from '@/components/styles'
-import { PERIODS, withQuery } from '@/lib/adminView'
-import { PAGE_SIZE } from '@/lib/admin'
+import { PAGE_SIZE, PERIODS, utc, withQuery } from '@/lib/adminView'
 
 type Params = Record<string, string | number | undefined>
 
@@ -33,6 +33,14 @@ export function Empty({ title, children }: { title: string; children: ReactNode 
     </div>
   )
 }
+
+/** What opens and closes a <details className="group">. */
+export const Summary = ({ children }: { children: ReactNode }) => (
+  <summary className="inline-flex min-h-6 cursor-pointer items-center gap-space-xs rounded-sm pointer-coarse:min-h-11 can-hover:text-fg">
+    <ChevronRightIcon className="size-4 transition-transform duration-150 ease-out group-open:rotate-90 motion-reduce:transition-none" />
+    {children}
+  </summary>
+)
 
 /** Stands in for data that is being read. */
 export function Loading({ rows = 8 }: { rows?: number }) {
@@ -102,6 +110,14 @@ export const Cell = ({ children, wide, right, mono, wrap }: { children: ReactNod
   >
     {children}
   </td>
+)
+
+/** A moment in UTC; a phone leaves out the year to make room. */
+export const Time = ({ at }: { at: string | null }) => (
+  <time dateTime={at ?? undefined}>
+    <span className="max-md:hidden">{utc(at).slice(0, 5)}</span>
+    {utc(at).slice(5) || <span className="md:hidden">{utc(at)}</span>}
+  </time>
 )
 
 /** A full page load on purpose: a link that loads ahead would log reports nobody opened. */

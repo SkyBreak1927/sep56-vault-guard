@@ -1,9 +1,9 @@
 import { Suspense } from 'react'
 import { panel } from '@/components/styles'
 import { adminState, readProblems, type ProblemRow } from '@/lib/admin'
-import { CAUSES, PROBLEMS, readQuery, shortAddress, utc } from '@/lib/adminView'
+import { CAUSES, PROBLEMS, readQuery, shortAddress } from '@/lib/adminView'
 import { AdminShell } from '@/sections/admin/AdminShell'
-import { Cell, Empty, Head, Loading, Pages, PeriodFilter, reportHref, Table, tableLink } from '@/sections/admin/parts'
+import { Cell, Empty, Head, Loading, Pages, PeriodFilter, reportHref, Table, tableLink, Time } from '@/sections/admin/parts'
 
 export default async function ProblemsPage({ searchParams }: PageProps<'/admin/problems'>) {
   const { days, page } = readQuery(await searchParams)
@@ -49,10 +49,12 @@ async function Rows({ days, page }: { days: number; page: number }) {
       >
         {rows.map((row) => (
           <tr key={row.id}>
-            <Cell mono>{utc(row.at)}</Cell>
+            <Cell mono>
+              <Time at={row.at} />
+            </Cell>
             <Cell wrap>
               <span className="text-fg">{PROBLEMS[row.kind]}</span>
-              <span className="text-muted">{row.cause ? `: ${CAUSES[row.cause] ?? row.cause}` : ''}</span>
+              <span className="text-muted">{row.cause && row.cause !== row.kind ? `: ${CAUSES[row.cause] ?? row.cause}` : ''}</span>
             </Cell>
             <Cell wide>{row.network === 'mainnet' ? 'Mainnet' : 'Testnet'}</Cell>
             <Cell mono>

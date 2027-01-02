@@ -4,6 +4,7 @@ import { useEffect, useState, type SubmitEvent } from 'react'
 import { fieldLabel, panel, primaryButton, raisedField } from '@/components/styles'
 import { AuthNotice } from '@/sections/auth/AuthShell'
 import { getSupabase } from '@/lib/supabase'
+import { Summary } from './parts'
 
 type Factor = { id: string; qr?: string; secret?: string }
 
@@ -67,8 +68,8 @@ export function TwoStep() {
           <div className="flex flex-col items-center gap-space-md">
             {/* The code reader needs dark on light. */}
             <img src={factor.qr} alt="QR code for your authenticator app" className="size-48 rounded bg-fg p-space-sm" />
-            <details className="w-full text-body-md text-muted">
-              <summary className="flex min-h-11 cursor-pointer items-center justify-center rounded-sm can-hover:text-fg">Can’t scan it?</summary>
+            <details className="group w-full text-center text-body-md text-muted">
+              <Summary>Can’t scan it?</Summary>
               <p className="text-pretty">
                 Enter this key in the app: <span className="font-mono text-code-md break-all text-fg select-all">{factor.secret}</span>
               </p>

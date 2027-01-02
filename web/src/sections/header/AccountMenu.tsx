@@ -22,7 +22,7 @@ const PROVIDERS: Record<string, { name: string; Icon: typeof GoogleIcon }> = {
 
 /** OAuth provider of the latest sign-in: the identity used most recently (email sign-in has none). */
 function provider(user: User) {
-  const latest = user.identities?.reduce((a, b) => ((b.last_sign_in_at ?? '') > (a.last_sign_in_at ?? '') ? b : a))
+  const latest = user.identities?.toSorted((a, b) => (b.last_sign_in_at ?? '').localeCompare(a.last_sign_in_at ?? ''))[0]
   return PROVIDERS[latest?.provider ?? user.app_metadata?.provider ?? '']
 }
 

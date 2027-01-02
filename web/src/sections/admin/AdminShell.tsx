@@ -17,7 +17,7 @@ const PAGES = [
  * known to be an admin with two steps: everyone else gets the site's usual 404.
  * It must stay outside any Suspense boundary, or the 404 would be sent as a 200.
  */
-export async function AdminShell({ page, actions, children }: { page: string; actions?: ReactNode; children: ReactNode }) {
+export async function AdminShell({ page, under = page, actions, children }: { page: string; under?: string; actions?: ReactNode; children: ReactNode }) {
   const state = await adminState()
   if (state === 'none') notFound()
 
@@ -37,7 +37,7 @@ export async function AdminShell({ page, actions, children }: { page: string; ac
                     <Link
                       href={href}
                       prefetch={false}
-                      aria-current={title === page ? 'page' : undefined}
+                      aria-current={title === under ? (title === page ? 'page' : 'true') : undefined}
                       className="relative flex h-11 items-center px-3 text-label-md text-muted no-underline transition-colors duration-150 ease-out aria-[current]:text-fg aria-[current]:after:absolute aria-[current]:after:inset-x-3 aria-[current]:after:-bottom-px aria-[current]:after:h-0.5 aria-[current]:after:rounded-full aria-[current]:after:bg-accent md:h-16 can-hover:text-fg"
                     >
                       {title}

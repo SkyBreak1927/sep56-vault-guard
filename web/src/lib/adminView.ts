@@ -1,6 +1,7 @@
 /** Text and address-bar helpers of the admin panel; no data access, so they can be tested alone. */
 import type { CheckRow, Outcome, ProblemRow } from './admin'
 
+export const PAGE_SIZE = 25
 export const PERIODS = [7, 30, 90] as const
 export const OUTCOMES: Record<Outcome | 'running', string> = {
   completed: 'Completed',

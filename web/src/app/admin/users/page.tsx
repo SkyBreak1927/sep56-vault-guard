@@ -1,8 +1,8 @@
 import { Suspense } from 'react'
 import { adminState, readUsers } from '@/lib/admin'
-import { readQuery, utc } from '@/lib/adminView'
+import { readQuery } from '@/lib/adminView'
 import { AdminShell } from '@/sections/admin/AdminShell'
-import { Cell, Empty, Head, Loading, Pages, Table } from '@/sections/admin/parts'
+import { Cell, Empty, Head, Loading, Pages, Table, Time } from '@/sections/admin/parts'
 
 export default async function UsersPage({ searchParams }: PageProps<'/admin/users'>) {
   const { page } = readQuery(await searchParams)
@@ -38,8 +38,12 @@ async function Rows({ page }: { page: number }) {
             <Cell mono>
               <span title={row.id}>{row.id.slice(0, 8)}</span>
             </Cell>
-            <Cell wide mono>{utc(row.created_at)}</Cell>
-            <Cell mono>{utc(row.last_active)}</Cell>
+            <Cell wide mono>
+              <Time at={row.created_at} />
+            </Cell>
+            <Cell mono>
+              <Time at={row.last_active} />
+            </Cell>
             <Cell right>{row.checks}</Cell>
           </tr>
         ))}

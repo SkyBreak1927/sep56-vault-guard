@@ -1,5 +1,6 @@
 import { cache } from 'react'
 import type { ApiLegacyResult, ApiNotice, ApiPreflight, ApiVaultSummary, Network } from '@/services/api'
+import { PAGE_SIZE } from './adminView'
 import { getServerSupabase } from './supabase-server'
 
 /**
@@ -89,8 +90,6 @@ export interface CheckFilters {
   outcome?: string
   vault?: string
 }
-
-export const PAGE_SIZE = 25
 
 export const readOverview = (days: number) => ask<Overview>('admin_overview', { days })
 export const readProblems = (days: number, page: number) =>

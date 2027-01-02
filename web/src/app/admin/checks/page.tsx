@@ -2,9 +2,9 @@ import { Suspense } from 'react'
 import { DownloadIcon } from '@/components/Icons'
 import { field, fieldLabel, secondaryButton } from '@/components/styles'
 import { adminState, readChecks, type CheckRow } from '@/lib/admin'
-import { duration, OUTCOMES, readQuery, shortAddress, utc, withQuery } from '@/lib/adminView'
+import { duration, OUTCOMES, readQuery, shortAddress, withQuery } from '@/lib/adminView'
 import { AdminShell } from '@/sections/admin/AdminShell'
-import { Cell, Empty, Head, Loading, Pages, PeriodFilter, reportHref, Table, tableLink } from '@/sections/admin/parts'
+import { Cell, Empty, Head, Loading, Pages, PeriodFilter, reportHref, Table, tableLink, Time } from '@/sections/admin/parts'
 
 type Filters = ReturnType<typeof readQuery>
 
@@ -96,7 +96,9 @@ async function Rows({ page, ...filters }: Filters) {
       >
         {rows.map((row) => (
           <tr key={row.id}>
-            <Cell mono>{utc(row.requested_at)}</Cell>
+            <Cell mono>
+              <Time at={row.requested_at} />
+            </Cell>
             <Cell mono>
               <a href={reportHref(row.id)} title={row.vault} className={tableLink}>
                 <span className="max-md:hidden">{shortAddress(row.vault)}</span>

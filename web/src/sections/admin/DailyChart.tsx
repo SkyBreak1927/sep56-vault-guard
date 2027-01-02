@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { panel } from '@/components/styles'
+import { Summary } from './parts'
 
 interface Day {
   day: string
@@ -38,7 +39,7 @@ export function DailyChart({ title, unit, days }: { title: string; unit: [one: s
       <div className="flex gap-space-sm">
         <div className="flex h-40 w-8 flex-none flex-col justify-between text-right text-body-sm text-muted tabular-nums" aria-hidden="true">
           <span className="-translate-y-1/2">{top}</span>
-          <span className="-translate-y-1/2">{top / 2}</span>
+          <span>{top / 2}</span>
           <span className="translate-y-1/2">0</span>
         </div>
         <div
@@ -81,8 +82,8 @@ export function DailyChart({ title, unit, days }: { title: string; unit: [one: s
         <span>{shortDay(days[days.length - 1].day)}</span>
       </div>
 
-      <details className="text-body-md text-muted">
-        <summary className="inline-flex min-h-6 cursor-pointer items-center rounded-sm pointer-coarse:min-h-11 can-hover:text-fg">Show as a table</summary>
+      <details className="group text-body-md text-muted">
+        <Summary>Show as a table</Summary>
         <div className="mt-space-sm max-h-60 overflow-y-auto rounded border border-line" tabIndex={0} role="region" aria-label={`${title} as a table`}>
           <table className="w-full text-left tabular-nums">
             <tbody>

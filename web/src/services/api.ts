@@ -5,7 +5,7 @@ import type { CheckStatus } from '@/config/checks'
  * POST /api/check queues a run and returns a job id; GET /api/check/:jobId
  * reports progress, with `checks` taken from the CLI's --status-file.
  */
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? '').replace(/\/+$/, '')
+export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? '').replace(/\/+$/, '')
 
 /** One entry of the CLI's --status-file snapshot. */
 export interface ApiCheck {
@@ -155,12 +155,19 @@ function startFailureMessage(status: number) {
   return 'Failed to start the check.'
 }
 
+/** What a run carries so that the backend may record it; see lib/recording.ts. */
+export interface RecordingFields {
+  body: { recording_notice: true; session: string | null }
+  headers?: Record<string, string>
+}
+
 /** Starts or queues a run, or joins the same one when it is in progress. */
-export async function startCheck(vault: string, options?: RunOptions): Promise<StartedCheck> {
+export async function startCheck(vault: string, options?: RunOptions, fields?: () => Promise<RecordingFields>): Promise<StartedCheck> {
+  const recording = await fields?.()
   const { ok, status, body } = await request('/api/check', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(options?.network === 'mainnet' ? { vault, ...options } : { vault }),
+    headers: { 'Content-Type': 'application/json', ...recording?.headers },
+    body: JSON.stringify({ vault, ...(options?.network === 'mainnet' && options), ...recording?.body }),
   })
   if (!ok || typeof body.jobId !== 'string') {
     const error = new CheckerApiError(body.error || startFailureMessage(status))

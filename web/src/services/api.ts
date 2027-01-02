@@ -53,6 +53,11 @@ export interface ApiVaultSummary {
   network: string
   mode: string
   underlying_asset: string | null
+  /** Absent on backends before this field. */
+  asset_type?: 'stellar_asset' | 'custom' | 'unknown'
+  /** Only for a `stellar_asset`; the native one has no issuer. */
+  asset_code?: string | null
+  asset_issuer?: string | null
   asset_symbol: string | null
   asset_decimals: number | null
   vault_decimals: number | null

@@ -231,6 +231,23 @@ test('by default one address has one run, but may always join another', async ()
   });
 });
 
+// Two people behind one Wi-Fi who open the same vault, with the default limits.
+for (const network of ['testnet', 'mainnet']) {
+  test(`with VISITORS_PER_ADDRESS=1 a second person on the same address joins the same ${network} check; only the request rate holds them back`, async () => {
+    await withSlots({ slots: '1' }, async ({ post, finished, runs }) => {
+      const first = await post('198.51.100.1', 'SLOW', network);
+      const second = await post('198.51.100.1', 'SLOW', network);
+      assert.deepEqual([second.http, second.joined, second.jobId], [202, true, first.jobId]);
+      for (let i = 3; i <= 5; i += 1) assert.equal((await post('198.51.100.1', 'SLOW', network)).joined, true);
+      const sixth = await post('198.51.100.1', 'SLOW', network);
+      assert.equal(sixth.http, 429);
+      assert.match(sixth.error, /limit is 5 per minute/);
+      assert.equal((await finished(first.jobId)).status, 'complete');
+      assert.equal(startsOf(runs()).length, 1);
+    });
+  });
+}
+
 test('with VISITORS_PER_ADDRESS=10 a room on one address starts ten different checks at once', async () => {
   await withSlots({ slots: '5', mainnet: '5', visitors: '10' }, async ({ post }) => {
     const ask = (i) => post('198.51.100.1', `HANG${'ABCDE'[i % 5]}`, i < 5 ? 'testnet' : 'mainnet');

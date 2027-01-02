@@ -56,7 +56,9 @@ Tiga hal yang menghalangi 10 orang sekaligus:
   RPC yang asli tidak lagi ada di argumen proses.
 - **Batas per alamat IP.** `VISITORS_PER_ADDRESS` (default 1) mengalikan kedua batas:
   jumlah run yang dimulai dan jumlah `POST` per menit. Bergabung tidak dihitung
-  sebagai run.
+  sebagai run, jadi dengan nilai 1 pun orang kedua di alamat yang sama bisa bergabung
+  (TERBUKTI, tes dan image Linux). Batas 5 `POST` per menit tetap berlaku: orang keenam
+  di alamat itu dalam satu menit mendapat 429.
 - **Data pengunjung.** Yang disimpan hash alamat dengan kunci acak yang hilang saat
   proses berhenti, bukan alamatnya.
 - **Run yang dihentikan** dihentikan bersama proses `stellar`-nya (bagian 5).
@@ -83,7 +85,7 @@ alamat lokal, hash pengunjung, dan penghentian proses `stellar` saat timeout.
 ## 3. Memori, CPU, durasi, dan batas layanan publik
 
 TERBUKTI, diukur di Windows 11. **Windows lokal bukan ukuran pasti untuk Render.**
-Angka di Render: BELUM.
+Angka di Linux ada di bagian 5a dan jauh lebih kecil. Angka di Render: BELUM.
 
 - **RSS** menjumlahkan memori tiap proses, sehingga halaman program yang dipakai
   bersama terhitung berkali-kali: batas atas.
@@ -161,7 +163,29 @@ Uji nyata: satu run Testnet dihentikan di detik ke-25, di Windows. Nol proses `s
 tersisa saat slot dilepas, di kode baru maupun di kode lama (TERBUKTI): di Windows
 keduanya menghentikan seluruh pohon proses. Kode lama di Linux hanya menghentikan
 CLI-nya, sehingga `stellar` yang sedang berjalan bisa tertinggal (dibaca di kode).
-Kode baru menghentikan satu grup proses di sana: **BELUM** diuji di Linux.
+Kode baru menghentikan satu grup proses di sana: TERBUKTI, lihat 5a.
+
+## 5a. Bukti di Linux
+
+TERBUKTI pada 2 Jan 2027, commit `69eefb6`, [run 53290767932](https://github.com/SkyBreak1927/sep56-vault-guard/actions/runs/53290767932).
+`.github/workflows/tests.yml` menjalankan tes server, web, dan Rust di Ubuntu, lalu
+membangun image dari `Dockerfile` dan mengujinya dengan `scripts/image-check.mjs`.
+Tanpa secret. Akun Testnet dibuat di dalam kontainer dan ikut terhapus.
+
+| Uji di dalam image | Hasil |
+|---|---|
+| Server hidup | `/health` menjawab `ok` |
+| `TESTNET_SLOTS=2` sampai `"ready":2` | 35 detik sesudah server mulai menerima permintaan |
+| Folder akun per slot | 14 alamat berbeda; 7 berkas di folder slot 2, 7 di folder bawaan |
+| Dua run Testnet nyata bersamaan, satu per slot | Hasil sama dengan run sendirian: 11 PASS, dan 10 PASS + `donation_attack` FAIL |
+| Memori dengan batas 512 MB dan 0,5 CPU | 65 MB untuk semua program, paling tinggi 72 MB dengan cache berkas; 6,2 detik CPU |
+| Kontrol: hanya CLI yang dihentikan | 1 proses `stellar` masih hidup 2 detik kemudian |
+| Timeout, RPC yang tidak pernah menjawab | Sebelum: 1 CLI dan 1 `stellar`. Sesudah: nol, tetap nol 3 detik kemudian |
+| Timeout, run Testnet nyata | Sebelum: 1 CLI dan 4 `stellar`. Sesudah: nol, tetap nol 3 detik kemudian |
+
+Kontrol itu menunjukkan bahwa masalahnya nyata di Linux bila hanya CLI yang dihentikan.
+Di Linux memori bersama tidak dihitung berkali-kali, sehingga angkanya jauh di bawah RSS
+Windows. Lebih dari 2 run bersamaan dan run Mainnet BELUM diukur di Linux.
 
 ## 6. Ukuran server dan nilai yang disarankan
 
@@ -169,6 +193,8 @@ Batas atas memori (RSS) kira-kira 85 MB untuk server, 110–135 MB per run Testn
 35 MB per run Mainnet. Nilai di bawah dipilih supaya batas atas itu pun muat.
 Baris 1 diukur penuh (425 MB). Baris 2 diukur dengan 5 Testnet + 5 Mainnet (910 MB);
 dengan 10 Mainnet perkiraannya 1,1 GB. Baris 3 perkiraan (1,5 GB), BELUM diukur.
+Angka Linux (5a) menunjukkan ukuran ini longgar; tunggu Metrics Render sebelum
+menurunkannya.
 
 | Ukuran | `TESTNET_SLOTS` | `MAINNET_SLOTS` | Cocok untuk |
 |---|---|---|---|
@@ -211,8 +237,9 @@ ukuran instance. Tidak perlu ganti kode.
 
 ## 8. Risiko dan yang masih BELUM
 
-- **Memori dan CPU di Render: BELUM.** Semua angka berasal dari Windows.
-- **Linux: BELUM** untuk folder akun lewat `XDG_*` dan penghentian satu grup proses.
+- **Memori dan CPU di Render: BELUM.** Angkanya dari Windows, dan dari Linux di GitHub
+  untuk 2 run Testnet.
+- **Linux dengan lebih dari 2 run, atau dengan run Mainnet nyata: BELUM.**
 - **Batas RPC publik dari alamat Render: BELUM.** Nilai 4 per detik diukur dari satu
   alamat rumah.
 - `VISITORS_PER_ADDRESS=10` juga memberi satu orang iseng 10 run. Matikan setelah pitch.

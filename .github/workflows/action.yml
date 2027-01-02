@@ -1,0 +1,92 @@
+name: Action
+
+# The GitHub Action of this repo (action.yml), as somebody else would use it.
+# No secrets: the Testnet accounts are made for one run, and the Mainnet demo
+# vault is only read, from public addresses over a public RPC.
+
+on:
+  pull_request:
+    branches: [main, dev-extramile]
+    paths:
+      - 'action.yml'
+      - 'scripts/action/**'
+      - '.github/workflows/action.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two Testnet runs on one vault at once would report false FAILs.
+concurrency:
+  group: action-demo-vault
+
+jobs:
+  scripts:
+    name: Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck scripts/action/*.sh
+      - run: node --test scripts/action/action.test.mjs
+
+  testnet:
+    name: Testnet demo vault
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        uses: ./
+        with:
+          vault: CAPH3KBZTQQCCP6QD5DRXFFFRAMTQVAGBTW5TLHEHLNJMXY7GKGIJBNQ
+          network: testnet
+          fail-on-fail: false
+      # This vault has one known FAIL, donation_attack.
+      - env:
+          CODE: ${{ steps.check.outputs.exit-code }}
+          REPORT: ${{ steps.check.outputs.report-dir }}
+        run: |
+          test "$CODE" = 1
+          test "$(jq '[.checks[] | select(.status == "pass")] | length' "$REPORT/report.json")" = 10
+          test "$(jq -r '.checks[] | select(.status == "fail") | .id' "$REPORT/report.json")" = donation_attack
+
+  mainnet:
+    name: Mainnet demo vault (read only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        uses: ./
+        with:
+          vault: CA43MY6NHRSBVIDGXA3SAHJB5AZXVE5WUT5LAFTIIFEXZDAAGRD4QLUB
+          network: mainnet
+          rpc-url: https://mainnet.sorobanrpc.com
+          source-address: GBME6Y74G2LC7OA7ZM4ZJQ4ZLEDSC46XR77OHV3CWFNK3Y42UJC7GUWQ
+          depositor: GBME6Y74G2LC7OA7ZM4ZJQ4ZLEDSC46XR77OHV3CWFNK3Y42UJC7GUWQ
+          holder: GALSGOH4SDSYJFYBHRDPLPAIMWV3GKHAFICHRDR6Z6IYKSH57WKHYWJC
+      - env:
+          CODE: ${{ steps.check.outputs.exit-code }}
+          REPORT: ${{ steps.check.outputs.report-dir }}
+        run: |
+          test "$CODE" = 0
+          test "$(jq '[.checks[] | select(.status == "pass")] | length' "$REPORT/report.json")" = 7
+
+  # The contract of Testnet XLM is no vault: the checker stops before it runs
+  # anything, and the step must end with its exit code.
+  not-a-vault:
+    name: Not a vault
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        continue-on-error: true
+        uses: ./
+        with:
+          vault: CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+      - env:
+          CODE: ${{ steps.check.outputs.exit-code }}
+          OUTCOME: ${{ steps.check.outcome }}
+        run: test "$CODE" = 2 && test "$OUTCOME" = failure

@@ -1,8 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { GithubIcon, GoogleIcon, SignOutIcon } from '@/components/Icons'
+import { GithubIcon, GoogleIcon, LockIcon, SignOutIcon } from '@/components/Icons'
 import { secondaryButton } from '@/components/styles'
 import { getSupabase } from '@/lib/supabase'
 
@@ -21,7 +22,7 @@ const PROVIDERS: Record<string, { name: string; Icon: typeof GoogleIcon }> = {
 
 /** OAuth provider of the latest sign-in: the identity used most recently (email sign-in has none). */
 function provider(user: User) {
-  const latest = user.identities?.reduce((a, b) => ((b.last_sign_in_at ?? '') > (a.last_sign_in_at ?? '') ? b : a))
+  const latest = user.identities?.toSorted((a, b) => (b.last_sign_in_at ?? '').localeCompare(a.last_sign_in_at ?? ''))[0]
   return PROVIDERS[latest?.provider ?? user.app_metadata?.provider ?? '']
 }
 
@@ -123,6 +124,10 @@ export function AccountMenu({ user, onAction }: { user: User; onAction: () => vo
         <div className="px-3 py-space-xs">
           <Identity user={user} />
         </div>
+        <Link href="/privacy#your-data" className={`${secondaryButton} h-11`} onClick={onAction}>
+          <LockIcon className="size-4" />
+          Your data
+        </Link>
         <button
           type="button"
           className={`${secondaryButton} h-11`}
@@ -162,6 +167,15 @@ export function AccountMenu({ user, onAction }: { user: User; onAction: () => vo
             <Identity user={user} />
           </div>
           <div className="my-space-xs h-px bg-line" aria-hidden="true" />
+          <Link
+            href="/privacy#your-data"
+            role="menuitem"
+            className="flex h-9 w-full items-center gap-space-sm rounded px-3 text-label-md text-muted no-underline transition-colors duration-150 ease-out can-hover:bg-interactive can-hover:text-fg"
+            onClick={() => setOpen(false)}
+          >
+            <LockIcon className="size-4" />
+            Your data
+          </Link>
           <button
             type="button"
             role="menuitem"

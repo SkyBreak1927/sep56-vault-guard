@@ -4,6 +4,7 @@ import { siteLinks } from '@/config/site'
 import { looksLikeSecret, SECRET_REFUSED } from '@/lib/addressInput'
 import type { RunOptions } from '@/services/api'
 import { ArrowRightIcon, ContractIcon, ShieldCheckIcon } from '@/components/Icons'
+import { CheckNotice } from '@/components/RecordingNotice'
 import { Section } from '@/components/Section'
 import { Select, type SelectOption } from '@/components/Select'
 import { field, fieldLabel, panel, primaryButton } from '@/components/styles'
@@ -26,10 +27,12 @@ interface RunFormProps {
   running: boolean
   /** The run is in the queue and has not started. */
   waiting?: boolean
+  /** The backend records checks: say so beside the buttons. */
+  recorded?: boolean
   onRun: (vault: string, options?: RunOptions) => void
 }
 
-export function RunForm({ running, waiting, onRun }: RunFormProps) {
+export function RunForm({ running, waiting, recorded = false, onRun }: RunFormProps) {
   const [demo, setDemo] = useState(SHOWCASE_VAULTS[0].address)
   const [address, setAddress] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -176,6 +179,7 @@ export function RunForm({ running, waiting, onRun }: RunFormProps) {
                   {!demoRunning && <ArrowRightIcon className="size-4" />}
                 </button>
                 <p className="text-body-sm text-muted">No contract address required.</p>
+                <CheckNotice enabled={recorded} />
               </div>
             </div>
           </div>
@@ -301,6 +305,7 @@ export function RunForm({ running, waiting, onRun }: RunFormProps) {
                 funds; only the four security checks use a temporary copy.
               </p>
             )}
+            <CheckNotice enabled={recorded} />
           </div>
         </form>
       </div>

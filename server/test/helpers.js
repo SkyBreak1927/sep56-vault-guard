@@ -76,7 +76,7 @@ const serverWith = (cli) => async ({ timeoutMs, scale, preload, env }, fn) => {
       if (await fetch(`${base}/health`).then((r) => r.ok, () => false)) break;
       if (performance.now() > deadline) throw new Error('the server did not start');
     }
-    await fn({ get, post, finished, health });
+    await fn({ base, get, post, finished, health });
   } finally {
     child.kill();
   }

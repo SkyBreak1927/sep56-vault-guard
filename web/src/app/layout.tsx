@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { Geist, JetBrains_Mono } from 'next/font/google'
+import { VisitNotice } from '@/components/RecordingNotice'
 import './globals.css'
 
 // Human prose, titles and controls (700 is reserved for the hero display line).
@@ -43,7 +44,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="en" data-scroll-behavior="smooth" className={`${geist.variable} ${jetbrainsMono.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <VisitNotice />
+      </body>
     </html>
   )
 }

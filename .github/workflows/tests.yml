@@ -6,12 +6,13 @@ name: Tests
 
 on:
   pull_request:
-    branches: [main, dev-queue, dev-sow2]
+    branches: [main, dev-queue, dev-sow2, dev-extramile]
     paths:
       - 'cli/**'
       - 'contracts/**'
       - 'server/**'
       - 'web/**'
+      - 'supabase/**'
       - 'scripts/image-check.mjs'
       - 'Cargo.*'
       - 'Dockerfile'
@@ -89,3 +90,44 @@ jobs:
         run: docker build -t aegis-vault-server .
       - name: Check the image
         run: node scripts/image-check.mjs aegis-vault-server
+
+  database:
+    name: Database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # A throwaway Supabase with the migrations of supabase/. Its keys are made
+      # here and end with it; they have the same form as those of a live project.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start Supabase
+        run: |
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,mailpit,postgres-meta
+          supabase status -o env | sed 's/"//g' > "$RUNNER_TEMP/supabase.env"
+          value() { sed -n "s/^$1=//p" "$RUNNER_TEMP/supabase.env"; }
+          {
+            echo "SUPABASE_URL=$(value API_URL)"
+            echo "SUPABASE_ANON_KEY=$(value PUBLISHABLE_KEY)"
+            echo "SUPABASE_SERVICE_KEY=$(value SECRET_KEY)"
+            echo "TEST_DB_COMMAND=docker exec -i supabase_db_aegis-test psql -U postgres -qAt -v ON_ERROR_STOP=1"
+            echo "EXPECT_CRON=1"
+          } >> "$GITHUB_ENV"
+      - name: Who may read, change and delete what
+        run: node --test supabase/tests/access.test.mjs
+      - name: Build the web app and the backend for it
+        run: |
+          (cd server && npm ci)
+          cd web && npm ci
+          export NEXT_PUBLIC_SUPABASE_URL="$SUPABASE_URL" NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$SUPABASE_ANON_KEY"
+          npm run build
+          nohup npx next start -p 3100 > "$RUNNER_TEMP/web.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf -o /dev/null http://localhost:3100/privacy; do sleep 1; done'
+      - name: The admin panel and the recording of a check
+        run: node --test supabase/tests/panel.test.mjs
+        env:
+          WEB_URL: http://localhost:3100

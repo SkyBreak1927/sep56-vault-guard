@@ -1,0 +1,19 @@
+# For the throwaway Supabase of the tests (.github/workflows/tests.yml) only.
+# Never push this to the live project (`supabase config push`).
+project_id = "aegis-test"
+
+[db]
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true

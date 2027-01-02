@@ -31,6 +31,7 @@ export const siteLinks = {
     'https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0041.md',
   // The /docs site in this app; a plain <a>, so it carries the basePath itself.
   docs: optional(process.env.NEXT_PUBLIC_DOCS_URL) ?? `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/docs`,
+  privacy: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/privacy`,
   x: 'https://x.com/Aegis_Vault',
   youtube: 'https://www.youtube.com/@Aegis_Vault',
   /** The own-vault form with Mainnet chosen; RunForm gives its form this id and reads the hash. */
@@ -80,6 +81,7 @@ export const footerNav: { title: string; links: NavLink[] }[] = [
     links: [
       { label: 'Findings & scope', href: repoPath('blob/main/SECURITY.md') },
       { label: 'Docs', href: siteLinks.docs },
+      { label: 'Privacy', href: siteLinks.privacy },
     ],
   },
 ]

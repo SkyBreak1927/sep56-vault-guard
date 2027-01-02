@@ -57,7 +57,7 @@ log menyebut nama yang kurang.
 - **Tidak disimpan:** alamat IP, user agent, query string, `depositor`/`holder` sebagai kolom,
   dan teks galat. User agent dibaca sekali untuk memilih `phone`, `tablet`, atau `desktop`.
   Laporan JSON sendiri bisa memuat alamat publik yang dicetak CLI.
-- **ID tab** acak, di `sessionStorage`, hilang saat tab ditutup. "Visitors" di panel berarti
+- **ID tab** acak, di `sessionStorage`, hilang saat tab ditutup. "Visits" di panel berarti
   tab, bukan orang.
 - **Do Not Track / Global Privacy Control:** kunjungan tidak dikirim, dan backend juga
   menolaknya lewat header. Pemeriksaan tetap dicatat (ada keterangannya), tetapi tanpa ID tab.
@@ -98,7 +98,57 @@ log menyebut nama yang kurang.
 
 - Angka bisa kurang: DNT, pemblokir, dan baris yang dibuang saat database mati tidak terhitung.
 - Siapa pun bisa mengirim kunjungan palsu dengan `curl`. Batas laju hanya memperkecilnya.
-- "Active users" adalah pengguna login yang menjalankan pemeriksaan, karena kunjungan tidak
+- "Active accounts" adalah pengguna login yang menjalankan pemeriksaan, karena kunjungan tidak
   membawa identitas.
+- Admin yang belum memasang langkah kedua dapat memasangnya sendiri saat pertama masuk. Siapa
+  pun yang lebih dulu punya kata sandinya juga bisa. Karena itu pasang segera (langkah 9.5).
+- Bila database mati, admin juga mendapat 404, karena perannya tidak bisa diperiksa.
 - Apakah `sessionStorage` untuk statistik butuh persetujuan di Uni Eropa adalah pertanyaan
   hukum yang tidak dijawab di sini.
+
+## 8. Bukti
+
+| Yang diuji | Di mana | Hasil |
+|---|---|---|
+| Hak akses: anonim, pengguna A dan B, admin tanpa dan dengan dua langkah, kunci backend, peran palsu di `user_metadata` | `supabase/tests/access.test.mjs`, Supabase sementara di GitHub Actions | TERBUKTI, 13 tes |
+| Penghapusan 12 bulan, angka harian, jadwal `pg_cron`, hapus riwayat sendiri, hapus akun | berkas yang sama | TERBUKTI |
+| `/admin` untuk tiap peran, log pembukaan laporan, CSV, isi laporan sebagai teks, run dari awal sampai tersimpan | `supabase/tests/panel.test.mjs`, web dan backend asli dengan CLI tiruan | TERBUKTI, 5 tes |
+| `RECORDING_ENABLED` mati tidak menulis apa pun; database mati, diam, atau galat; tanpa keterangan tidak dicatat; DNT dan GPC; batas laju | `server/test/recording.test.js` | TERBUKTI, 23 tes |
+| Keterangan dan kunjungan di browser | `web/src/lib/test/recording.test.tsx` | TERBUKTI, 11 tes |
+| Tampilan di 1440, 768, dan 375 px, termasuk kosong, galat, kode salah, dan hapus data | browser, database contoh di PC | TERBUKTI |
+| Supabase live, Render, dan negara dari `CF-IPCountry` | | BELUM |
+
+Gambar dengan data contoh: `docs/admin-panel/`.
+
+## 9. Langkah penyalaan
+
+Urutannya penting. Sebelum langkah 6 tidak ada yang tercatat.
+
+1. **Isi kontak.** Ganti `[KONTAK: diisi Pandebu]` di `web/src/app/privacy/page.tsx`.
+2. **Tayangkan kode** dengan pencatatan mati: gabungkan ke `main`, tunggu Vercel dan Render.
+   `https://<backend>/api/recording` harus menjawab `{"enabled":false}`.
+3. **Supabase, tabel.** Dashboard project → **SQL Editor** → **New query** → tempel seluruh isi
+   `supabase/migrations/20270102120000_admin_panel.sql` → **Run**. Harus "Success". Lalu jalankan
+   `select jobname, schedule, active from cron.job;`, harus ada `aegis-purge-expired`.
+4. **Supabase, akun admin.**
+   1. Daftar di `/sign-up` dengan alamat yang dipakai hanya untuk admin, dan konfirmasi emailnya.
+   2. **Authentication** → **Users** → buka akun itu → salin **User UID**.
+   3. **SQL Editor** → `insert into public.admins (user_id) values ('<User UID>');` → **Run**.
+   4. **Authentication** → bagian Multi-Factor: TOTP harus menyala, untuk mendaftar dan memeriksa.
+5. **Pasang langkah kedua.** Masuk di web, buka `/admin`, pindai kode QR, dan masukkan enam
+   angka. Overview yang kosong berarti berhasil. Dari jendela tanpa login, `/admin` harus 404.
+6. **Render, nyalakan.** Service `aegis-vault-backend` → **Environment** → **Add Environment
+   Variable**:
+   - `SUPABASE_URL`: alamat project, sama dengan `NEXT_PUBLIC_SUPABASE_URL` di Vercel.
+   - `SUPABASE_SECRET_KEY`: Supabase → **Project Settings** → **API Keys** → **Secret keys** →
+     buat satu khusus backend ini. Hanya di Render, tidak di Vercel atau repo.
+   - `RECORDING_ENABLED` = `true`.
+
+   **Save Changes**; Render menjalankan ulang service.
+7. **Periksa.** `/api/recording` menjawab `{"enabled":true}`, keterangan muncul di dekat tombol,
+   satu run demo muncul di **Checks**, dan kolom `country` di `visits` terisi atau kosong.
+
+**Mematikan:** `RECORDING_ENABLED` = `false` di Render. Keterangan dan pencatatan berhenti
+bersama; data yang ada tetap di sana dan tetap dihapus sesudah 12 bulan.
+
+**Mencabut admin:** `delete from public.admins where user_id = '<User UID>';`. Berlaku seketika.

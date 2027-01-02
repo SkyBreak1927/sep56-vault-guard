@@ -69,9 +69,9 @@ async function Numbers({ days }: { days: number }) {
         <Empty title={`Nothing in the last ${days} days`}>Checks and visits show up here once recording is switched on and someone uses the site.</Empty>
       ) : (
         <>
-          <dl className={`${panel} grid grid-cols-2 gap-px overflow-hidden bg-line md:grid-cols-5`}>
+          <dl className={`${panel} grid grid-cols-2 gap-px overflow-hidden bg-line lg:grid-cols-5`}>
             {numbers.map(({ label, value, note }) => (
-              <div key={label} className="flex flex-col gap-space-xs bg-surface p-space-md max-md:last:col-span-2 lg:px-space-lg">
+              <div key={label} className="flex flex-col gap-space-xs bg-surface p-space-md max-lg:last:col-span-2 lg:px-space-lg">
                 <dt className="text-body-md text-muted">{label}</dt>
                 <dd className="text-headline-lg text-fg tabular-nums">{value}</dd>
                 <dd className="text-body-sm text-pretty text-muted">{note}</dd>

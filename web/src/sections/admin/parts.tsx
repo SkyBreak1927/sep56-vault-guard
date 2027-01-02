@@ -106,7 +106,7 @@ export const Head = ({ children, wide, right }: { children: ReactNode; wide?: bo
 )
 export const Cell = ({ children, wide, right, mono, wrap }: { children: ReactNode; wide?: boolean; right?: boolean; mono?: boolean; wrap?: boolean }) => (
   <td
-    className={`${cellBase} h-11 ${wide ? wideOnly : ''} ${right ? 'text-right tabular-nums' : ''} ${mono ? 'font-mono text-code-md' : ''} ${wrap ? 'min-w-40 !whitespace-normal' : ''}`}
+    className={`${cellBase} h-11 ${wide ? wideOnly : ''} ${right ? 'text-right tabular-nums' : ''} ${mono ? 'font-mono text-code-md' : ''} ${wrap ? 'min-w-32 !whitespace-normal' : ''}`}
   >
     {children}
   </td>

@@ -20,6 +20,7 @@ export const limits: DocsPage = {
             ['Queue length', '5 waiting jobs per slot', '`503` with `error_kind` `queue_full`'],
             ['Active jobs per IP', '1, counting both networks, unless the server sets `VISITORS_PER_ADDRESS`. Joining a check does not count', '`429` with the existing `jobId`'],
             ['Requests to `POST /api/check`', '5 per minute per IP, times `VISITORS_PER_ADDRESS`', '`429`'],
+            ['Page views to `POST /api/visit`', '60 per minute per IP, times `VISITORS_PER_ADDRESS`', '`429`'],
             ['Time limit per run', '280 seconds', 'Job ends with an error'],
             ['How long a finished job is kept', '10 minutes from the start of its run, in memory', '`404` afterwards'],
           ],
@@ -33,6 +34,15 @@ export const limits: DocsPage = {
       blocks: [
         text(
           'Poll `GET /api/check/:jobId` every few seconds until `status` is `complete` or `error`. While the job waits, `queued` and `position` tell you where it is in the queue of its network. Jobs start in order of arrival. The server gives no waiting time, because it does not know how long the runs ahead will take.',
+        ),
+      ],
+    },
+    {
+      id: 'recording',
+      title: 'What is saved',
+      blocks: [
+        text(
+          'The server can save checks and page views for 12 months. `GET /api/recording` returns `enabled`, which says whether it does. A request to `POST /api/check` is saved only if its body has `recording_notice: true`, which this site sends when it shows the notice beside the button. A call of your own without that field is never saved. See [Privacy](/privacy).',
         ),
       ],
     },

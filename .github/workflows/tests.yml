@@ -101,7 +101,7 @@ jobs:
         with:
           node-version: 22
       # A throwaway Supabase with the migrations of supabase/. Its keys are made
-      # here and end with it.
+      # here and end with it; they have the same form as those of a live project.
       - uses: supabase/setup-cli@v1
         with:
           version: latest
@@ -112,8 +112,8 @@ jobs:
           value() { sed -n "s/^$1=//p" "$RUNNER_TEMP/supabase.env"; }
           {
             echo "SUPABASE_URL=$(value API_URL)"
-            echo "SUPABASE_ANON_KEY=$(value ANON_KEY)"
-            echo "SUPABASE_SERVICE_KEY=$(value SERVICE_ROLE_KEY)"
+            echo "SUPABASE_ANON_KEY=$(value PUBLISHABLE_KEY)"
+            echo "SUPABASE_SERVICE_KEY=$(value SECRET_KEY)"
             echo "TEST_DB_COMMAND=docker exec -i supabase_db_aegis-test psql -U postgres -qAt -v ON_ERROR_STOP=1"
             echo "EXPECT_CRON=1"
           } >> "$GITHUB_ENV"

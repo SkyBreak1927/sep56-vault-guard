@@ -164,6 +164,29 @@ describe('startCheck', () => {
     await expect(startCheck('CVAULT')).resolves.toEqual({ jobId: 'job-2', position: 3 })
   })
 
+  it('returns why the job waits when the backend says so', async () => {
+    respond(202, { jobId: 'job-2', status: 'processing', queued: true, position: 1, wait_reason: 'slots_full' })
+    const { startCheck } = await loadApi()
+
+    await expect(startCheck('CVAULT')).resolves.toEqual({ jobId: 'job-2', position: 1, waitReason: 'slots_full' })
+  })
+
+  it('says when the run was joined, and when that one started', async () => {
+    respond(202, { jobId: 'job-2', status: 'processing', joined: true, started_at: '2027-01-01T07:02:11.000Z' })
+    const { startCheck } = await loadApi()
+    await expect(startCheck('CVAULT')).resolves.toEqual({ jobId: 'job-2', position: null, joined: { startedAt: Date.UTC(2027, 0, 1, 7, 2, 11) } })
+
+    respond(202, { jobId: 'job-2', status: 'processing', joined: true, queued: true, position: 1, wait_reason: 'slots_full' })
+    await expect(startCheck('CVAULT')).resolves.toEqual({ jobId: 'job-2', position: 1, waitReason: 'slots_full', joined: { startedAt: null } })
+  })
+
+  it('keeps the kind of a full queue', async () => {
+    respond(503, { error: 'The checker is busy.', error_kind: 'queue_full', retryable: true })
+    const { startCheck } = await loadApi()
+
+    await expect(startCheck('CVAULT')).rejects.toMatchObject({ message: 'The checker is busy.', kind: 'queue_full', retryable: true })
+  })
+
   it.each([
     [400, 'Invalid "vault" field — expected a Stellar contract address (starts with "C", 56 characters).'],
     [429, 'You already have a check running. Wait for it to finish before starting another.'],

@@ -83,11 +83,34 @@ function preflight(code, extra) {
   process.exit(2);
 }
 
+// Tells a test which runs overlapped and which accounts each one had.
+function record(event) {
+  if (!process.env.FAKE_CLI_LOG) return;
+  fs.appendFileSync(process.env.FAKE_CLI_LOG, `${JSON.stringify({ event, vault, home: process.env.XDG_CONFIG_HOME || null })}\n`);
+}
+
 // The last characters hold the checksum.
 const scenario = vault.slice(2, 52).replace(/A+$/, '');
 writeStatus([]);
 
-switch (scenario) {
+record('start');
+process.on('exit', () => record('end'));
+
+// SLOW and HANG take any suffix, so that a test can have several such vaults.
+switch (/^(SLOW|HANG)/.exec(scenario)?.[0] || scenario) {
+  case 'SLOW':
+    writeStatus(['pass', 'running']);
+    setTimeout(() => finish(rows({}), 0), 1500);
+    break;
+  case 'DIES':
+    process.kill(process.pid, 'SIGKILL');
+    break;
+  case 'LEAVESCHILD':
+    // Ends, but a process it started keeps the output open: the server never
+    // sees the run close.
+    require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'inherit', detached: true }).unref();
+    process.exit(0);
+    break;
   case 'COMPLETE':
     writeSummary();
     finish(rows({ donation_attack: ['FAIL', null] }), 1);

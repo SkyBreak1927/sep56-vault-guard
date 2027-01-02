@@ -107,6 +107,46 @@ describe('a run that ended without results', () => {
   })
 })
 
+describe('a run that waits in the queue', () => {
+  const waiting = (value: CheckRun['waiting']) => makeRun({ phase: 'running', completedAt: null, waiting: value })
+
+  it.each([
+    ['slots_full', /Other checks are running/],
+    [undefined, /^Yours starts when its turn comes\.$/],
+    ['something_new' as 'slots_full', /^Yours starts when its turn comes\.$/],
+  ] as const)('shows its position and the reason %s, and does not say that it runs', (reason, text) => {
+    render(<VerificationReport run={waiting({ position: 2, reason })} />)
+    expect(screen.getByRole('status').textContent).toBe('Waiting in queue — position 2')
+    expect(screen.getByText(text)).toBeTruthy()
+    expect(screen.queryByText(/Running —|testnet execution|Started/)).toBeNull()
+    expect(screen.getByText(/^Requested /)).toBeTruthy()
+  })
+
+  it.each([
+    ['running', { phase: 'running', completedAt: null }],
+    ['done', {}],
+  ] as const)('says that a run was joined and when it started, while it is %s', (_, state) => {
+    render(<VerificationReport run={makeRun({ ...state, joined: { startedAt: new Date(2027, 0, 1, 14, 2, 11).getTime() } })} />)
+    expect(screen.getByText('Joined a check of this vault already in progress, started at 2:02:11 PM.')).toBeTruthy()
+    cleanup()
+    render(<VerificationReport run={makeRun(state)} />)
+    expect(screen.queryByText(/Joined/)).toBeNull()
+  })
+
+  it('says that a joined run was still waiting', () => {
+    render(<VerificationReport run={{ ...waiting({ position: 1, reason: 'slots_full' }), joined: { startedAt: null } }} />)
+    expect(screen.getByText('Joined a check of this vault that was already waiting.')).toBeTruthy()
+  })
+
+  it('says that a full queue started nothing, without calling it a failure', () => {
+    render(<VerificationReport run={failed('queue_full', { retryable: true }, 'The checker is busy. Please try again in a few minutes.')} />)
+    expect(screen.getByRole('status').textContent).toBe('The queue is full')
+    expect(screen.getByText('No check was started. The checker is busy. Please try again in a few minutes.')).toBeTruthy()
+    expect(screen.queryByText('Message from the checker')).toBeNull()
+    expect(screen.getByText(/^Requested /)).toBeTruthy()
+  })
+})
+
 describe('the network of a run', () => {
   it('is Testnet unless the run says otherwise', () => {
     render(<VerificationReport run={makeRun()} />)

@@ -66,6 +66,22 @@ export function StatusIcon({ status, className = 'size-5' }: { status: CheckStat
   )
 }
 
+/** Still in the queue, or refused because the queue is full: nothing ran for it. */
+const notStarted = (run: CheckRun) => run.waiting !== undefined || run.error?.kind === 'queue_full'
+
+/** Why a run has not started yet. No time is given: how long the runs ahead take is not known. */
+const WAIT_REASON: Record<string, string> = {
+  slots_full: 'Other checks are running. Yours starts when its turn comes.',
+}
+const WAIT_REASON_UNKNOWN = 'Yours starts when its turn comes.'
+
+/** Says that the results come from a check this visitor did not start. */
+function joinedNote({ startedAt }: NonNullable<CheckRun['joined']>) {
+  if (startedAt === null) return 'Joined a check of this vault that was already waiting.'
+  const time = new Date(startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+  return `Joined a check of this vault already in progress, started at ${time}.`
+}
+
 /** Verdict line under the report header — live while running, final once settled. */
 function RunBanner({ run }: { run: CheckRun }) {
   const elapsed = useElapsed(run)
@@ -97,6 +113,11 @@ function RunBanner({ run }: { run: CheckRun }) {
     title = 'Run failed'
     tone = 'text-fail'
     sub = run.message ?? 'The check stopped unexpectedly.'
+  } else if (run.waiting) {
+    status = 'pending'
+    title = `Waiting in queue — position ${run.waiting.position}`
+    tone = 'text-fg'
+    sub = WAIT_REASON[run.waiting.reason ?? ''] ?? WAIT_REASON_UNKNOWN
   } else if (run.phase === 'running') {
     status = 'running'
     title = `Running — ${settled} of ${total} checks complete`
@@ -142,12 +163,18 @@ function RunBanner({ run }: { run: CheckRun }) {
             {title}
           </p>
           <p className="text-body-md text-muted tabular-nums">{sub}</p>
+          {run.joined && <p className="text-body-md text-muted tabular-nums">{joinedNote(run.joined)}</p>}
         </div>
       </div>
       <div className="flex flex-col gap-space-xs text-body-md text-muted tabular-nums md:items-end md:text-right">
         <p>
-          {duration} {run.phase === 'running' ? 'elapsed' : 'duration'} ·{' '}
-          {run.network === 'mainnet' ? 'Read-only on Mainnet, nothing sent' : 'Live Soroban testnet execution'}
+          {run.waiting && `${duration} waiting`}
+          {!notStarted(run) && (
+            <>
+              {duration} {run.phase === 'running' ? 'elapsed' : 'duration'} ·{' '}
+              {run.network === 'mainnet' ? 'Read-only on Mainnet, nothing sent' : 'Live Soroban testnet execution'}
+            </>
+          )}
         </p>
         {run.phase === 'done' && summaryLines(summary).slice(0, 2).map((line) => <p key={line}>{line}</p>)}
       </div>
@@ -343,7 +370,7 @@ export function VerificationReport({ run }: { run: CheckRun }) {
             </span>
             {when && (
               <span className="text-body-md text-muted md:border-l md:border-line md:pl-space-md">
-                {done ? 'Completed' : 'Started'} {when}
+                {done ? 'Completed' : notStarted(run) ? 'Requested' : 'Started'} {when}
               </span>
             )}
           </div>

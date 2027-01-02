@@ -143,7 +143,7 @@ The checks' on-chain logic itself depends on testnet and has no unit tests.
 ## CI
 
 - `web/` is deployed by Vercel's Git integration (Root Directory `web`, not the repo root: the root holds `Cargo.toml`, `cli/`, `server/`). Production only: the Render backend's CORS allows the production origin, so preview deployments can't reach it.
-- `.github/workflows/tests.yml` — on pull requests to `main`, `dev-queue`, `dev-sow2` and `dev-extramile`: server, web and Rust tests on Ubuntu, then the image of `Dockerfile` checked by `scripts/image-check.mjs` (two Testnet slots with their own accounts, two real Testnet runs within 512 MB, no `stellar` process left after a timeout). No secrets; it makes 14 throwaway Testnet accounts per run.
+- `.github/workflows/tests.yml` — on pull requests to `main`, `dev-queue`, `dev-sow2` and `dev-extramile`: server, web and Rust tests on Ubuntu, then the image of `Dockerfile` checked by `scripts/image-check.mjs` (two Testnet slots with their own accounts, two real Testnet runs within 512 MB, no `stellar` process left after a timeout). Its job `Database` runs `supabase/tests/` against a throwaway Supabase and the built web app. No secrets; it makes 14 throwaway Testnet accounts per run.
 - `.github/workflows/release.yml` — on `v*` tag: builds Windows (static CRT) then Linux (Ubuntu 22.04, fails if binary needs glibc > 2.35) and creates a **draft** release with `.sha256` files.
 
 ## Reference docs

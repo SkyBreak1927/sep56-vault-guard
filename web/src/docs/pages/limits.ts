@@ -42,7 +42,7 @@ export const limits: DocsPage = {
       title: 'What is saved',
       blocks: [
         text(
-          'The server can save checks and page views for 12 months. `GET /api/recording` returns `enabled`, which says whether it does. A request to `POST /api/check` is saved only if its body has `recording_notice: true`, which this site sends when it shows the notice beside the button. A call of your own without that field is never saved. See [Privacy](/privacy).',
+          'The server can save checks and page views for 12 months. `GET /api/recording` returns `enabled`, which says whether it does. A request to `POST /api/check` is saved only if its body has `recording_notice: true`, which this site sends when it shows the notice beside the button. A call of your own without that field is never saved. The page `/privacy` lists what is saved.',
         ),
       ],
     },

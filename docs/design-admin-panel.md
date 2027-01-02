@@ -114,7 +114,7 @@ log menyebut nama yang kurang.
 | Penghapusan 12 bulan, angka harian, jadwal `pg_cron`, hapus riwayat sendiri, hapus akun | berkas yang sama | TERBUKTI |
 | `/admin` untuk tiap peran, log pembukaan laporan, CSV, isi laporan sebagai teks, run dari awal sampai tersimpan | `supabase/tests/panel.test.mjs`, web dan backend asli dengan CLI tiruan | TERBUKTI, 5 tes |
 | `RECORDING_ENABLED` mati tidak menulis apa pun; database mati, diam, atau galat; tanpa keterangan tidak dicatat; DNT dan GPC; batas laju | `server/test/recording.test.js` | TERBUKTI, 23 tes |
-| Keterangan dan kunjungan di browser | `web/src/lib/test/recording.test.tsx` | TERBUKTI, 11 tes |
+| Keterangan dan kunjungan di browser | `web/src/lib/test/recording.test.tsx` | TERBUKTI, 12 tes |
 | Tampilan di 1440, 768, dan 375 px, termasuk kosong, galat, kode salah, dan hapus data | browser, database contoh di PC | TERBUKTI |
 | Supabase live, Render, dan negara dari `CF-IPCountry` | | BELUM |
 
